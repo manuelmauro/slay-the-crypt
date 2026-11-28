@@ -9,3 +9,11 @@ dev *args:
 # Build an optimized release binary (statically linked)
 release:
     cargo build --release
+
+# Run every check that gates a push: format, lints, tests, design docs, skills
+ci:
+    cargo fmt --all --check
+    cargo clippy --all-targets -- -D warnings
+    cargo test
+    arkouda check
+    skilo check
