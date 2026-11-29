@@ -30,7 +30,8 @@ for the rules to be deterministic and cheap to run.
 
 ## Decision
 
-- The rules live in a `combat` module that does not depend on Bevy: plain data
+- The rules live in the `crypt-core` crate, which does not depend on Bevy, so
+  the compiler enforces the boundary. Its `combat` module holds plain data
   types for the board, units, hand, piles and Groove, and one entry point,
   `Combat::resolve_beat(input: BeatInput) -> Vec<CombatEvent>`. `BeatInput`
   carries the action (arrow, Space, release or none), the grade, the selected
@@ -45,6 +46,9 @@ for the rules to be deterministic and cheap to run.
   presentation systems play the resulting events as animations and sounds. Grid
   entities mirror the core's state, and the core is the only source of truth
   for the rules.
+- Timing is part of the core too: `encounter` judges presses against the beat
+  grid and resolves each beat exactly once, `timing` grades and smooths song
+  time, and `calibration` proposes offsets. Bevy hands them times and keys.
 - Tests follow crypt-way §2. Rules are unit-tested against the core, the
   acceptance playthrough is a core test, and a headless-`App` test covers the
   wiring from key press to event.

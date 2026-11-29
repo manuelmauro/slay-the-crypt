@@ -1,0 +1,7 @@
+[package]
+name = "crypt-core"
+version = "0.1.0"
+edition = "2024"
+description = "The rules of slay-the-crypt: deterministic, beat-stepped combat, timing and content, with no Bevy dependency."
+
+[dependencies]

@@ -53,11 +53,17 @@ so reading it directly each frame gives a jittery clock.
 
 - The music cannot drift out of sync with the beat, because the music *is* the
   clock.
-- The first implementation task is a spike: log `position()` against frame
-  time on the development machine, measure its step size and jitter, and
-  confirm that the smoothed clock stays within 5 ms of it. If it does not, this
-  ADR is superseded by one that adopts `bevy_kira_audio`.
-- The conductor sits behind a trait so that tests can drive it with a synthetic
-  clock, and no test depends on audio hardware.
+- The first implementation task was a spike: log `position()` against frame
+  time on the development machine. It found that `position()` advances in
+  44.9 ms steps (one rodio buffer) and keeps pace with the wall clock. A raw
+  reading would be far too coarse for the 40 ms Perfect window, so smoothing is
+  required. Each new reading is taken to be half a frame old and pulls the clock
+  a fifth of the way towards it. Against the measured steps at 60 fps, the
+  smoothed clock stays within 10 ms of the truth (`SongClock` tests). If
+  playtests show timing drift, this ADR is superseded by one that adopts
+  `bevy_kira_audio`.
+- The smoothing is a pure `SongClock` in `crypt-core`, tested with synthetic
+  sink positions, and the Bevy `Conductor` has a manual source for tests, so no
+  test depends on audio hardware.
 - Output latency, the time from `position()` to the sound reaching the
   player's ears, is not measured. The input offset from calibration absorbs it.

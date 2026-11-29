@@ -1,0 +1,315 @@
+//! Pixel-art sprites and icons, drawn from text bitmaps at startup
+//! (procedural-placeholder-assets).
+
+use std::collections::HashMap;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::image::ImageSampler;
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use crypt_core::card::Card;
+use crypt_core::enemy::{EnemyKind, Intent};
+use crypt_core::grid::Dir;
+
+/// Every icon the demo draws (demo FR-010).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Icon {
+    Strike,
+    Guard,
+    Kick,
+    Snare,
+    Fill,
+    Fly(Dir),
+    Step,
+    Hit,
+    Pause,
+    Idle,
+    WindUp,
+    Splat,
+}
+
+impl Icon {
+    pub fn for_card(card: Card) -> Icon {
+        match card {
+            Card::StickStrike => Icon::Strike,
+            Card::GuardRoll => Icon::Guard,
+            Card::KickDrum => Icon::Kick,
+            Card::SnareRoll => Icon::Snare,
+            Card::DrumFill => Icon::Fill,
+        }
+    }
+
+    pub fn for_intent(intent: Intent) -> Icon {
+        match intent {
+            Intent::Fly(d) => Icon::Fly(d),
+            Intent::Step => Icon::Step,
+            Intent::Strike => Icon::Hit,
+            Intent::Pause => Icon::Pause,
+            Intent::Idle => Icon::Idle,
+            Intent::WindUp => Icon::WindUp,
+            Intent::Splat => Icon::Splat,
+        }
+    }
+}
+
+#[derive(Resource)]
+pub struct Art {
+    pub player: Handle<Image>,
+    pub bat: Handle<Image>,
+    pub skeleton: Handle<Image>,
+    pub slime: Handle<Image>,
+    icons: HashMap<Icon, Handle<Image>>,
+}
+
+impl Art {
+    pub fn icon(&self, icon: Icon) -> Handle<Image> {
+        self.icons[&icon].clone()
+    }
+
+    pub fn enemy(&self, kind: &EnemyKind) -> Handle<Image> {
+        match kind {
+            EnemyKind::Bat { .. } => self.bat.clone(),
+            EnemyKind::Skeleton { .. } => self.skeleton.clone(),
+            EnemyKind::GreenSlime => self.slime.clone(),
+        }
+    }
+}
+
+pub struct ArtPlugin;
+
+impl Plugin for ArtPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PreStartup, load_art);
+    }
+}
+
+fn color(c: char) -> [u8; 4] {
+    match c {
+        '.' => [0, 0, 0, 0],
+        'k' => [20, 18, 24, 255],    // outline / eyes
+        'w' => [245, 240, 225, 255], // bone, white
+        'h' => [92, 58, 34, 255],    // hair
+        's' => [236, 188, 150, 255], // skin
+        'r' => [196, 48, 56, 255],   // red
+        'b' => [52, 84, 168, 255],   // blue
+        'y' => [240, 200, 64, 255],  // gold
+        'p' => [138, 76, 168, 255],  // purple
+        'q' => [86, 44, 112, 255],   // dark purple
+        'e' => [255, 72, 72, 255],   // red eyes
+        'g' => [84, 186, 84, 255],   // green
+        'l' => [170, 236, 140, 255], // light green
+        'd' => [40, 112, 52, 255],   // dark green
+        'o' => [236, 136, 40, 255],  // orange
+        'c' => [96, 200, 232, 255],  // cyan
+        'a' => [150, 150, 160, 255], // grey
+        _ => panic!("no colour for {c:?}"),
+    }
+}
+
+/// RGBA bytes of a text bitmap. Every row must have the same width.
+pub fn bitmap(rows: &[&str]) -> (u32, u32, Vec<u8>) {
+    let width = rows[0].chars().count();
+    let mut data = Vec::with_capacity(width * rows.len() * 4);
+    for row in rows {
+        assert_eq!(row.chars().count(), width, "ragged bitmap row {row:?}");
+        for c in row.chars() {
+            data.extend(color(c));
+        }
+    }
+    (width as u32, rows.len() as u32, data)
+}
+
+/// The bitmap turned a quarter-turn clockwise `turns` times.
+fn rotate(rows: &[&str], turns: u8) -> Vec<String> {
+    let mut grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+    for _ in 0..turns {
+        let h = grid.len();
+        let w = grid[0].len();
+        grid = (0..w)
+            .map(|x| (0..h).rev().map(|y| grid[y][x]).collect())
+            .collect();
+    }
+    grid.into_iter().map(|r| r.into_iter().collect()).collect()
+}
+
+fn image(rows: &[&str]) -> Image {
+    let (w, h, data) = bitmap(rows);
+    let mut image = Image::new(
+        Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.sampler = ImageSampler::nearest();
+    image
+}
+
+pub const PLAYER: &[&str] = &[
+    "....hhhh....",
+    "...hhhhhh...",
+    "...hssssh...",
+    "...skssks...",
+    "...ssssss...",
+    "....ssss....",
+    "..rrrrrrrr..",
+    ".srrryyrrrs.",
+    ".s.rrrrrr.s.",
+    "...bbbbbb...",
+    "...bb..bb...",
+    "..kkk..kkk..",
+];
+
+pub const BAT: &[&str] = &[
+    "............",
+    "............",
+    "q..........q",
+    "qq...pp...qq",
+    "qqq.pppp.qqq",
+    "qqqqpeepqqqq",
+    ".qqqppppqqq.",
+    "..qq.pp.qq..",
+    "...q....q...",
+    "............",
+    "............",
+    "............",
+];
+
+pub const SKELETON: &[&str] = &[
+    "....wwww....",
+    "...wwwwww...",
+    "...wkwwkw...",
+    "...wwwwww...",
+    "....wkkw....",
+    ".....ww.....",
+    "..wwwwwwww..",
+    "..w.wkkw.w..",
+    "..w.wwww.w..",
+    "....w..w....",
+    "....w..w....",
+    "...ww..ww...",
+];
+
+pub const SLIME: &[&str] = &[
+    "............",
+    "............",
+    "............",
+    ".....gg.....",
+    "....gggg....",
+    "...gllgggg..",
+    "..glggggggg.",
+    "..gggkggkgg.",
+    ".ggggggggggg",
+    ".ggggggggggg",
+    "..ddddddddd.",
+    "............",
+];
+
+const STRIKE: &[&str] = &[
+    "......aw", ".....aw.", "....aw..", "...aw...", "y.aw....", ".yw.....", ".hy.....", "h..y....",
+];
+
+const GUARD: &[&str] = &[
+    ".cccccc.", "cbbbbbbc", "cbbwwbbc", "cbwwwwbc", "cbbwwbbc", ".cbbbbc.", "..cbbc..", "...cc...",
+];
+
+const KICK: &[&str] = &[
+    "..rrrr..", ".rwwwwr.", "rwwkkwwr", "rwkwwkwr", "rwkwwkwr", "rwwkkwwr", ".rwwwwr.", "..rrrr..",
+];
+
+const SNARE: &[&str] = &[
+    "y.....y.", ".y...y..", "..y.y...", "aaaaaaaa", "awwwwwwa", "arararar", "awwwwwwa", "aaaaaaaa",
+];
+
+const FILL: &[&str] = &[
+    "...ooo..", "....ooo.", ".....ooo", "oooooooo", "oooooooo", ".....ooo", "....ooo.", "...ooo..",
+];
+
+const ARROW_UP: &[&str] = &[
+    "...cc...", "..cccc..", ".cccccc.", "cccccccc", "...cc...", "...cc...", "...cc...", "...cc...",
+];
+
+const STEP: &[&str] = &[
+    "....www.", "...wwww.", "...wwww.", "....ww..", ".www....", "wwww....", "wwww....", ".ww.....",
+];
+
+const HIT: &[&str] = &[
+    "e..ee..e", ".e.ee.e.", "..eeee..", "eeeyyeee", "eeeyyeee", "..eeee..", ".e.ee.e.", "e..ee..e",
+];
+
+const PAUSE: &[&str] = &[
+    "........", ".ww..ww.", ".ww..ww.", ".ww..ww.", ".ww..ww.", ".ww..ww.", ".ww..ww.", "........",
+];
+
+const IDLE: &[&str] = &[
+    "........", "........", "........", "........", "a..a..a.", "a..a..a.", "........", "........",
+];
+
+const WIND_UP: &[&str] = &[
+    "...yy...", "...yy...", "...yy...", "...yy...", "...yy...", "........", "...yy...", "...yy...",
+];
+
+const SPLAT: &[&str] = &[
+    "l..g..l.", ".l.g.l..", "..ggg...", "gggogggg", "..ggg...", ".l.g.l..", "l..g..l.", "........",
+];
+
+fn load_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let mut add = |rows: &[&str]| images.add(image(rows));
+    let mut icons = HashMap::new();
+    icons.insert(Icon::Strike, add(STRIKE));
+    icons.insert(Icon::Guard, add(GUARD));
+    icons.insert(Icon::Kick, add(KICK));
+    icons.insert(Icon::Snare, add(SNARE));
+    icons.insert(Icon::Fill, add(FILL));
+    icons.insert(Icon::Step, add(STEP));
+    icons.insert(Icon::Hit, add(HIT));
+    icons.insert(Icon::Pause, add(PAUSE));
+    icons.insert(Icon::Idle, add(IDLE));
+    icons.insert(Icon::WindUp, add(WIND_UP));
+    icons.insert(Icon::Splat, add(SPLAT));
+    for (dir, turns) in [
+        (Dir::Up, 0),
+        (Dir::Right, 1),
+        (Dir::Down, 2),
+        (Dir::Left, 3),
+    ] {
+        let rows = rotate(ARROW_UP, turns);
+        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+        icons.insert(Icon::Fly(dir), add(&rows));
+    }
+    commands.insert_resource(Art {
+        player: add(PLAYER),
+        bat: add(BAT),
+        skeleton: add(SKELETON),
+        slime: add(SLIME),
+        icons,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_bitmap_is_rectangular_and_coloured() {
+        for rows in [
+            PLAYER, BAT, SKELETON, SLIME, STRIKE, GUARD, KICK, SNARE, FILL, ARROW_UP, STEP, HIT,
+            PAUSE, IDLE, WIND_UP, SPLAT,
+        ] {
+            let (w, h, data) = bitmap(rows);
+            assert_eq!(data.len(), (w * h * 4) as usize);
+        }
+    }
+
+    #[test]
+    fn rotating_the_up_arrow_points_it_right() {
+        let right = rotate(ARROW_UP, 1);
+        // The tip of a right arrow is on the right edge, mid-height.
+        assert_eq!(right[3].chars().last(), Some('c'));
+        assert_eq!(right[0].chars().last(), Some('.'));
+    }
+}

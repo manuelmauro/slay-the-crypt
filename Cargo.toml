@@ -1,10 +1,14 @@
+[workspace]
+members = ["crates/crypt-core"]
+
 [package]
 name = "slay-the-crypt"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = "0.20.1"
+bevy = { version = "0.20.1", features = ["wav"] }
+crypt-core = { path = "crates/crypt-core" }
 
 # Enable a small amount of optimization in the dev profile.
 [profile.dev]

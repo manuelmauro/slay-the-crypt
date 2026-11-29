@@ -15,6 +15,8 @@ decisions:
   - judge-input-at-frame-time
   - pure-beat-stepped-combat-core
   - content-as-rust-data
+  - procedural-placeholder-assets
+  - render-with-bevy-ui
 ---
 
 # Rhythm Deckbuilder Demo
@@ -56,7 +58,8 @@ screen, a calibration screen and a victory or defeat screen, and nothing else.
   HP is 30 at the start of room 1 and carries over unchanged into room 2.
 - **FR-005** When room 1 is cleared, room 2 starts as soon as the beat on
   which it was cleared has resolved. The music keeps playing, and room 2 opens
-  with its own count-in.
+  with its own count-in on the next whole measure of the song, so that room
+  downbeats stay on the music's downbeats.
 - **FR-006** When room 2 is cleared, the victory screen shows: beats taken in
   each room, HP remaining, total gold, and the number of Perfect, Good and Miss
   grades over the whole run. From there the player returns to the title screen.
@@ -65,7 +68,10 @@ screen, a calibration screen and a victory or defeat screen, and nothing else.
   It offers **Retry**, which starts a new run from room 1, and **Title**.
 - **FR-008** Pressing Escape during a room pauses it. The music and the beat
   clock stop, and no beat resolves while paused. Resuming plays a one-measure
-  count-in (`beat-and-timing` FR-003) before the next beat.
+  count-in (`beat-and-timing` FR-003) before the next beat. The next beat moves
+  by whole measures, so room downbeats stay on the music's downbeats. A charge
+  in progress (`combat` FR-014) survives the pause only if its arrow is still
+  held on resume; otherwise it is lost.
 - **FR-009** During a room, all of the following are visible at once without
   scrolling, in a 1280×720 window: the grid with every unit, every enemy's
   telegraph, the four hand slots with their key labels (1–4) and the selected

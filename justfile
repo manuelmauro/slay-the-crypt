@@ -13,7 +13,7 @@ release:
 # Run every check that gates a push: format, lints, tests, design docs, skills
 ci:
     cargo fmt --all --check
-    cargo clippy --all-targets -- -D warnings
-    cargo test
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
     arkouda check
     skilo check

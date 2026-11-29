@@ -95,7 +95,8 @@ Both rooms are in **The Basement**, at 90 BPM in 4/4. Positions use the grid of
   | 11   | ↑ (Stick Strike still selected)       | Perfect | 4 + 2 + 3 = 9 damage: the Slime dies. **Room cleared.**                                             |
 
   At the end: the room is cleared on beat 11, the player has 30 HP, Groove is
-  ×3 with a streak of 3, and the player gains 30 gold.
+  ×3, and the player gains 30 gold. Clearing the room ends beat 11 before its
+  Groove is settled (`combat` FR-006).
 
 ## Non-Goals
 
