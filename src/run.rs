@@ -7,10 +7,12 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use crypt_core::card::starter_deck;
 use crypt_core::combat::{Combat, Grade, Judgement, NoteKey, Outcome, PlaceError, SLOTS, Side};
-use crypt_core::content::{PLAYER_MAX_HP, Room, run_rooms};
+use crypt_core::content::{BEATS_PER_MEASURE, PLAYER_MAX_HP, Room, run_rooms};
 use crypt_core::encounter::{Encounter, Step};
 
+use crate::audio::Kit;
 use crate::conductor::{Conductor, ConductorSet, Music, Settings, set_music_paused};
+use crate::sfx::{PlaySfx, audition_cues, step_cues};
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AppState {
@@ -66,6 +68,50 @@ pub struct RunState {
     pub ending: Option<Ending>,
     /// The run's deck seed; later rooms derive theirs from it.
     pub seed: u64,
+    /// The composed measure playing once, unjudged (staff-sounds FR-008).
+    pub audition: Option<Audition>,
+}
+
+/// An audition of the composed measure (staff-sounds FR-008, FR-009).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Audition {
+    /// Song time of slot 1: the downbeat after Space was pressed.
+    pub first: f64,
+    /// The next slot to sound.
+    next: u8,
+}
+
+impl Audition {
+    /// An audition starting on the song's next downbeat after `now`.
+    pub fn new(now: f64, beat: f64) -> Self {
+        let m = i64::from(BEATS_PER_MEASURE);
+        let first_beat = (now / beat - 1e-9).ceil() as i64;
+        let downbeat = (first_beat + m - 1).div_euclid(m) * m;
+        Audition {
+            first: downbeat as f64 * beat,
+            next: 1,
+        }
+    }
+
+    /// Song time of `slot`: one eighth note per slot (beat-and-timing FR-002).
+    pub fn slot_time(&self, slot: u8, beat: f64) -> f64 {
+        self.first + f64::from(slot - 1) * beat / 2.0
+    }
+
+    /// Song time at which the measure ends.
+    pub fn end(&self, beat: f64) -> f64 {
+        self.first + f64::from(BEATS_PER_MEASURE) * beat
+    }
+
+    /// The slots whose time has come by `now`, each once.
+    fn due(&mut self, now: f64, beat: f64) -> Vec<u8> {
+        let mut slots = Vec::new();
+        while self.next <= SLOTS && now >= self.slot_time(self.next, beat) - 1e-9 {
+            slots.push(self.next);
+            self.next += 1;
+        }
+        slots
+    }
 }
 
 /// The rest of the measure after a room is cleared or lost (demo FR-005).
@@ -94,6 +140,7 @@ impl RunState {
             beat_seconds,
             ending: None,
             seed,
+            audition: None,
         }
     }
 
@@ -132,6 +179,9 @@ fn room_seed(run_seed: u64, room: usize) -> u64 {
     run_seed ^ (room as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
+/// The song's two sinks: the band, which drives the clock, and the kit.
+type SongParts = Or<(With<Music>, With<Kit>)>;
+
 /// A resolved step, for presentation.
 #[derive(Message, Clone, Debug)]
 pub struct RoomStep {
@@ -153,6 +203,7 @@ impl Plugin for RunPlugin {
         app.init_state::<AppState>()
             .add_message::<RoomStep>()
             .add_message::<RoomCleared>()
+            .add_message::<PlaySfx>()
             .add_systems(OnEnter(AppState::Run), begin_run)
             .add_systems(
                 PreUpdate,
@@ -188,6 +239,8 @@ enum ComposeKey {
     Target(Side),
     Remove,
     Perform,
+    /// Space: play the measure once, unjudged (staff-sounds FR-008).
+    Audition,
 }
 
 fn compose_key(code: KeyCode) -> Option<ComposeKey> {
@@ -208,6 +261,7 @@ fn compose_key(code: KeyCode) -> Option<ComposeKey> {
         KeyCode::ArrowDown => ComposeKey::Target(Side::Right),
         KeyCode::Backspace | KeyCode::Delete => ComposeKey::Remove,
         KeyCode::Enter | KeyCode::NumpadEnter => ComposeKey::Perform,
+        KeyCode::Space => ComposeKey::Audition,
         _ => return None,
     })
 }
@@ -232,7 +286,18 @@ pub fn refusal(error: PlaceError) -> &'static str {
     }
 }
 
-fn compose(run: &mut RunState, key: ComposeKey, now: f64) {
+fn compose(run: &mut RunState, key: ComposeKey, now: f64, song_time: f64) {
+    // staff-sounds FR-009: Space again stops an audition; with none playing,
+    // Space starts one.
+    if key == ComposeKey::Audition {
+        if run.audition.take().is_none() && run.encounter.composing().is_some() {
+            let audition = Audition::new(song_time, run.beat_seconds);
+            debug!("audition from {:.3}", audition.first);
+            run.audition = Some(audition);
+        }
+        return;
+    }
+    let before = run.combat().placements().to_vec();
     let cursor = run.cursor;
     let Some(combat) = run.encounter.composing() else {
         return;
@@ -272,6 +337,7 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64) {
                 combat.unplace(p);
             }
         }
+        ComposeKey::Audition => unreachable!("handled above"),
         ComposeKey::Perform => {
             run.encounter.perform(now);
             let e = &run.encounter;
@@ -287,6 +353,10 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64) {
     }
     run.cursor = move_to;
     run.notice = notice;
+    // staff-sounds FR-009: changing the staff, or performing, stops an audition.
+    if key == ComposeKey::Perform || run.combat().placements() != before.as_slice() {
+        run.audition = None;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -295,7 +365,8 @@ fn play_room(
     mut run: ResMut<RunState>,
     mut conductor: ResMut<Conductor>,
     settings: Res<Settings>,
-    sinks: Query<&AudioSink, With<Music>>,
+    sinks: Query<&AudioSink, SongParts>,
+    mut sfx_out: MessageWriter<PlaySfx>,
     mut steps_out: MessageWriter<RoomStep>,
     mut cleared_out: MessageWriter<RoomCleared>,
     mut next_state: ResMut<NextState<AppState>>,
@@ -323,8 +394,9 @@ fn play_room(
             // demo FR-008: pause, or resume with a count-in.
             run.paused = !run.paused;
             conductor.set_paused(run.paused);
-            set_music_paused(&sinks, run.paused);
+            set_music_paused(sinks.iter(), run.paused);
             keys.clear();
+            run.audition = None;
             if run.paused {
                 info!("paused at song time {:.3}", conductor.song_time());
             } else {
@@ -350,11 +422,21 @@ fn play_room(
                 None => debug!("{:?} does nothing while performing", message.key_code),
             }
         } else if let Some(key) = compose_key(message.key_code) {
-            compose(&mut run, key, now);
+            compose(&mut run, key, now, conductor.song_time());
         }
     }
     if run.paused {
         return;
+    }
+
+    // staff-sounds FR-008: the audition sounds each slot on time, once.
+    let song_time = conductor.song_time();
+    let beat = run.beat_seconds;
+    if let Some(mut audition) = run.audition {
+        for slot in audition.due(song_time, beat) {
+            sfx_out.write_batch(audition_cues(run.combat(), slot));
+        }
+        run.audition = (song_time < audition.end(beat)).then_some(audition);
     }
 
     let room = run.room;
@@ -367,6 +449,9 @@ fn play_room(
         {
             run.grades.count(*j);
         }
+    }
+    for step in &steps {
+        sfx_out.write_batch(step_cues(run.combat(), step));
     }
     for step in steps {
         steps_out.write(RoomStep { room, step });
@@ -613,6 +698,74 @@ mod tests {
         app.update();
         assert!(run(&app).paused);
         assert_eq!(run(&app).grades.miss, 0);
+    }
+
+    fn sfx_written(app: &App) -> Vec<PlaySfx> {
+        let messages = app.world().resource::<Messages<PlaySfx>>();
+        messages.iter_current_update_messages().copied().collect()
+    }
+
+    #[test]
+    fn space_auditions_the_measure_and_changing_the_staff_stops_it() {
+        let mut app = app();
+        let fits = (0..5)
+            .find(|&i| run(&app).combat().check_place(i, 1).is_ok())
+            .expect("a card that fits on slot 1");
+        press(&mut app, DIGITS[fits]);
+        at(&mut app, 0.3);
+        press(&mut app, KeyCode::Space);
+        let audition = run(&app).audition.expect("auditioning");
+        let beat = run(&app).beat_seconds;
+        assert_eq!(audition.first, 4.0 * beat, "the next downbeat");
+        // Slot 1 sounds on time, and nothing is judged.
+        at(&mut app, audition.first);
+        app.update();
+        assert!(!sfx_written(&app).is_empty());
+        assert_eq!(run(&app).grades, Grades::default());
+        assert_eq!(run(&app).combat().phase(), Phase::Composing);
+        // Moving the cursor keeps it; taking the card back stops it.
+        press(&mut app, KeyCode::ArrowRight);
+        assert!(run(&app).audition.is_some());
+        while run(&app).combat().placement_at(run(&app).cursor).is_none() {
+            press(&mut app, KeyCode::ArrowLeft);
+        }
+        assert!(run(&app).audition.is_some());
+        press(&mut app, KeyCode::Backspace);
+        assert!(run(&app).audition.is_none());
+        // Space twice: started, then stopped.
+        press(&mut app, KeyCode::Space);
+        press(&mut app, KeyCode::Space);
+        assert!(run(&app).audition.is_none());
+        // It ends with its measure.
+        press(&mut app, KeyCode::Space);
+        let end = run(&app).audition.unwrap().end(beat);
+        at(&mut app, end);
+        app.update();
+        assert!(run(&app).audition.is_none());
+    }
+
+    #[test]
+    fn a_played_note_sounds_its_card() {
+        let mut app = app();
+        if !strike_on_one(&mut app) {
+            return; // the shuffle dealt no Stick Strike
+        }
+        let t1 = run(&app).encounter.slot_time(1);
+        at(&mut app, t1);
+        press(&mut app, KeyCode::KeyJ);
+        let sfx: Vec<_> = sfx_written(&app).iter().map(|c| c.sfx).collect();
+        assert!(sfx.contains(&crate::sfx::Sfx::Rim), "{sfx:?}");
+    }
+
+    #[test]
+    fn the_kit_steps_back_while_performing_or_auditioning() {
+        let mut app = app();
+        assert!(!crate::audio::kit_ducked(run(&app)));
+        press(&mut app, KeyCode::Space);
+        assert!(crate::audio::kit_ducked(run(&app)));
+        press(&mut app, KeyCode::Space);
+        press(&mut app, KeyCode::Enter);
+        assert!(crate::audio::kit_ducked(run(&app)));
     }
 
     #[test]

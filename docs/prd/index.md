@@ -12,3 +12,4 @@ okf_version: "0.2"
 * [Combat Rules](combat.md) - Turn-based card combat in two phases: compose a measure by placing cards on a one-lane staff around the enemies' notes, then perform it in time. Failed cards, the finisher, parries, block and evade, Groove, victory and defeat.
 * [Rhythm Deckbuilder Demo](demo.md) - A playable vertical slice: the Drummer's starter deck fighting through two rooms of The Basement at a chosen tempo, with calibration, count-in, Groove, victory and defeat.
 * [Drummer Starter Deck](drummer-starter-deck.md) - The ten-card starter deck the Drummer composes with in the demo, with each card's length on the staff, its note pattern, its placement rule, its effect and its Perfect bonus.
+* [Staff Sounds](staff-sounds.md) - Every note on the staff has a sound: the player's cards are a drum part played over the song, the enemies' moves answer it, and a Miss is an audible hole.

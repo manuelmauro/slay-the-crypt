@@ -25,6 +25,7 @@ parry the enemies' with F.
 | Left / Right | Move the cursor                       |                         |
 | Up / Down    | Change the target of the card there   |                         |
 | Backspace    | Take the card there back              |                         |
+| Space        | Hear the measure as written, unjudged |                         |
 | Enter        | Play the measure                      |                         |
 | J            |                                       | Play your notes         |
 | F            |                                       | Parry enemy notes       |
@@ -34,7 +35,9 @@ A card lands on its last note. A Miss fails only that card. If every note so
 far was clean, your last card is a finisher and adds 3. A Perfect parry blocks the hit and counters for 2, a Good one
 halves it. Perfect timing is ±40 ms and Good ±100 ms. While you perform, a line
 sweeps across the staff, each coming note fills up and is full exactly on its
-beat, and each note shows its key. A clean measure raises
+beat, and each note shows its key. Every card has its own drum sound, so
+what you compose is a drum part you then play over the band, whose own kick
+and snare step back while you perform. A clean measure raises
 your Groove, which adds damage to your attacks, and losing HP resets it.
 
 ## Layout

@@ -182,7 +182,7 @@ fn tick(
 }
 
 /// Pauses or resumes the music sink, if there is one.
-pub fn set_music_paused(sinks: &Query<&AudioSink, With<Music>>, paused: bool) {
+pub fn set_music_paused<'a>(sinks: impl IntoIterator<Item = &'a AudioSink>, paused: bool) {
     debug!(paused, "music sink");
     for sink in sinks {
         if paused {
