@@ -82,8 +82,9 @@ fn room_1_acceptance_playthrough() {
     // 4: right after the Swoop the Bat is on the ground. 4 damage: it dies.
     play(&mut c, 4, GOOD);
     assert_eq!(enemies(&c), [(SKELETON, 1), (SLIME, 6)]);
-    // 7: 6 damage. The Skeleton dies.
-    play(&mut c, 7, PERFECT);
+    // 7: the last card, every note clean: a finisher, 6 + 3. The Skeleton dies.
+    let events = play(&mut c, 7, PERFECT);
+    assert!(events.contains(&CombatEvent::Finisher { card: StickStrike }));
     assert_eq!(enemies(&c), [(SLIME, 6)]);
     assert!(!c.has_pending_notes());
 
@@ -107,8 +108,9 @@ fn room_1_acceptance_playthrough() {
     // 1: 4 + 1 for Groove ×2.
     play(&mut c, 1, GOOD);
     assert_eq!(enemies(&c), [(SLIME, 1)]);
-    // 2: 4 + 2 + 1. The Slime dies: room cleared.
+    // 2: a finisher, 4 + 2 + 1 + 3. The Slime dies: room cleared.
     let events = play(&mut c, 2, PERFECT);
+    assert!(events.contains(&CombatEvent::Finisher { card: StickStrike }));
     assert_eq!(events.last(), Some(&CombatEvent::RoomCleared { gold: 20 }));
     assert_eq!(c.outcome(), Some(Outcome::Cleared { gold: 20 }));
     assert_eq!(c.player().hp, 30);

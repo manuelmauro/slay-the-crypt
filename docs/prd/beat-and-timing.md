@@ -75,7 +75,7 @@ latency.
   nearest of those notes in time. If that note has not been judged yet, it is
   judged a **Miss** at once and accepts no further input. If it has already
   been judged, or there is none, the press is ignored. So mashing the hit key
-  breaks the chain.
+  fails cards.
 - **FR-009** A note is judged when it receives its input, or when its window
   closes without one, in which case it is a **Miss**. Each note is judged
   exactly once, and the game resolves it (`combat` FR-011, FR-012) at that

@@ -21,8 +21,8 @@ Proposed
 
 Combat is a strictly ordered sequence: a turn is composed, then its notes are
 resolved one at a time in time order (`combat` FR-011 to FR-014), each reading
-what the previous one wrote: a stagger moves later enemy notes, a Miss breaks
-the chain for later cards, a death removes notes. Expressed as
+what the previous one wrote: a stagger moves later enemy notes, a Miss fails a
+card and rules out the finisher, a death removes notes. Expressed as
 separate Bevy systems over components, that order would rest on system ordering
 constraints scattered across plugins, and a test would need a full `App` and
 several `update()` calls to observe one note. The acceptance playthrough
@@ -37,7 +37,7 @@ for the rules to be deterministic and cheap to run.
   goes through methods that place and remove cards and are refused when a
   placement is invalid. Performing has one entry point that resolves the next
   note with its grade or a Miss and returns `Vec<CombatEvent>`, a record of
-  each thing that happened, in order: resolved, fizzled, parried, countered,
+  each thing that happened, in order: resolved, failed, finisher, parried, countered,
   damaged, blocked, staggered, died, room cleared, player died.
 - The core is deterministic. The only source of randomness is the deck shuffle,
   which uses an in-crate SplitMix64 generator seeded per room, with a

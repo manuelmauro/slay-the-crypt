@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Combat Rules
-description: 'Turn-based card combat in two phases: compose a measure by placing cards on a one-lane staff around the enemies'' notes, then perform it in time. Chains, parries, block and evade, Groove, victory and defeat.'
+description: 'Turn-based card combat in two phases: compose a measure by placing cards on a one-lane staff around the enemies'' notes, then perform it in time. Failed cards, the finisher, parries, block and evade, Groove, victory and defeat.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -45,8 +45,9 @@ The player faces a row of enemies. Each turn is one measure, shown as a
 measure are already written on it. The player composes by placing cards from
 their hand on the free slots, then performs the measure: the music counts in,
 and the player plays their own notes with one key and parries the enemies'
-notes with another. Cards resolve as they are played, in a **chain** that a
-missed note breaks. The music keeps looping the whole time, so the pulse never
+notes with another. Cards resolve as they are played. A missed note fails
+only its own card, and a measure played cleanly up to its last card earns that
+card a **finisher**. The music keeps looping the whole time, so the pulse never
 stops.
 
 ## Requirements
@@ -110,12 +111,11 @@ stops.
   and the **parry** key answers the enemies' notes. Each note is judged on its
   own (`beat-and-timing` FR-006 to FR-009), except enemy notes that cannot be
   parried, which simply happen at their slot's time.
-- **FR-011** **The chain.** The player's cards resolve in staff order. A card
-  resolves at the moment its last note is judged, if every one of its notes
-  was Perfect or Good. Its grade is **Perfect** if every note was Perfect, and
-  otherwise **Good**. If any of its notes is a Miss, the chain **breaks**: that
-  card and every card of the player's placed after it **fizzle**. They have no
-  effect, and their remaining notes are no longer judged.
+- **FR-011** **Resolving and failing.** A card resolves at the moment its last
+  note is judged, if every one of its notes was Perfect or Good. Its grade is
+  **Perfect** if every note was Perfect, and otherwise **Good**. If any of its
+  notes is a Miss, that card **fails**: it has no effect, and its remaining
+  notes are no longer judged. The player's other cards are not affected.
 - **FR-012** **Enemy notes.** When an enemy note is judged, its action happens
   (`basement-enemies`). An attack note can be parried, unless the enemy's rules
   say otherwise:
@@ -124,8 +124,8 @@ stops.
   - a **Good** parry halves its damage, rounded down;
   - a Miss lets all of its damage through.
 
-  Parrying is independent of the chain: enemy notes are judged whether or not
-  the chain has broken.
+  Parrying is independent of the player's cards: enemy notes are judged
+  whether or not any card has failed.
 - **FR-013** Within the measure, things happen in time order, slot by slot. An
   enemy that reaches 0 HP is removed at once, and its remaining notes are
   removed from the staff. The room is **cleared** as soon as no enemy remains,
@@ -154,7 +154,8 @@ stops.
   the end of each measure:
   - if the player lost HP during the measure, the tier becomes ×1;
   - otherwise, if every judged note of the measure was Perfect or Good, the
-    tier rises by one, capped at ×4. Fizzled notes and unparryable enemy notes
+    tier rises by one, capped at ×4. The skipped notes of a failed card and
+    unparryable enemy notes
     are not judged and do not count;
   - otherwise the tier falls by one, never below ×1.
 - **FR-019** Every Attack card deals 1 extra damage for each Groove tier above
@@ -170,15 +171,27 @@ stops.
   one applies (airborne, staggered) and its HP.
 - **FR-022** While composing, the staff shows every note and rest, which
   placements are valid for the selected card, and each placed attack's target.
-  During the performance a playhead moves along the staff, fizzled cards are
-  shown dimmed, and each note shows its grade once judged.
+  During the performance a playhead moves along the staff, failed cards are
+  shown dimmed, and each note shows its grade once judged. A finisher is
+  announced when it fires.
+
+### Finisher
+
+- **FR-023** When the player's last card on the staff resolves, and every
+  note judged in the measure so far was Perfect or Good, that card is a
+  **finisher**: an Attack deals 3 extra damage to each enemy it hits, and Guard
+  Roll gains 3 extra block. Drum Fill gains nothing extra, since no card of the
+  player's comes after it. Enemy notes judged after the finisher do not take it
+  back.
 
 ## Non-Goals
 
 - more than one lane. Lanes for kick, snare and cymbal are a possible later
   constraint and source of difficulty, once one lane is proven;
-- an all-or-nothing measure. A chain that breaks on a Miss keeps a single
-  mistake from undoing a whole turn of composing;
+- a chain, where a Miss also fails every later card, and an all-or-nothing
+  measure. Failing only the missed card means a single mistake costs exactly
+  what was fumbled; the finisher and Groove reward playing the whole measure
+  cleanly instead;
 - a board, positions or movement. They made the game play like a grid-based
   rhythm crawler;
 - enemy block, enemy buffs, and status effects other than stagger and
@@ -190,7 +203,7 @@ stops.
 ## Success Metrics
 
 - Each FR has a test that discriminates it (crypt-way §2). FR-007, FR-011,
-  FR-012, FR-015 and FR-018 each have a paired test: same turn, one variable
+  FR-012, FR-015, FR-018 and FR-023 each have a paired test: same turn, one variable
   changed, opposite outcome.
 - The acceptance playthrough of `basement-encounters` FR-004 passes.
 - `cargo mutants` leaves no surviving mutants in the combat core.
@@ -202,7 +215,6 @@ stops.
 ## Open Questions
 
 - Five cards for eight slots: is the measure too roomy or too tight?
-- Should a clean chain earn something beyond Groove, such as a finisher that
-  only fires on a measure with no Miss?
+- Is +3 the right size for the finisher, and should it grow with Groove?
 - Should the hit and parry keys be the same key, with the note's owner
   deciding what a press means?

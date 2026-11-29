@@ -213,8 +213,9 @@ fn left_panel(parent: &mut ChildSpawnerCommands) {
             p.spawn(ui::text("RULES", 17.0, palette::GOLD));
             for line in [
                 "A card lands on its last",
-                "note. A Miss breaks the",
-                "chain: later cards fizzle.",
+                "note. A Miss fails only",
+                "that card. Clean so far?",
+                "The last card: +3 finisher.",
                 "Perfect parry: no damage,",
                 "counter 2. Good: half.",
                 "Clean measure: Groove +1,",
@@ -496,7 +497,8 @@ fn collect_feedback(
                     };
                     format!("{} ({g}).", card.name())
                 }
-                CombatEvent::CardFizzled { card } => format!("{} fizzles.", card.name()),
+                CombatEvent::CardFailed { card } => format!("{} fails.", card.name()),
+                CombatEvent::Finisher { card } => format!("FINISHER! {} +3", card.name()),
                 CombatEvent::AttackMissed { enemy } => {
                     format!("{} is airborne: miss!", name(enemy))
                 }
@@ -668,7 +670,7 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
             CardKind::Attack => palette::ATTACK,
             CardKind::Skill => palette::SKILL,
         };
-        if p.fizzled {
+        if p.failed {
             view.background = palette::CARD_DIM;
         }
         let is_note = p.note_slots().any(|s| s == slot);
@@ -793,9 +795,6 @@ fn draw_player(
         }
         if let Some(fill) = combat.fill_bonus() {
             parts.push(format!("Fill +{fill}"));
-        }
-        if combat.chain_broken() {
-            parts.push("CHAIN BROKEN".into());
         }
         text.0 = parts.join("   ");
     }
@@ -1009,7 +1008,7 @@ mod tests {
         let i = c.notes().iter().position(|n| n.slot == 1).unwrap();
         c.judge(i, crypt_core::combat::Judgement::Miss);
         assert_eq!(cell_view(&c, 1).text, "MISS");
-        assert_eq!(cell_view(&c, 1).background, palette::CARD_DIM, "fizzled");
+        assert_eq!(cell_view(&c, 1).background, palette::CARD_DIM, "failed");
     }
 
     #[test]

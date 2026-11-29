@@ -89,7 +89,7 @@ These ideas are part of the game's direction but are out of the demo:
 - bosses, elites and tempo changes between fight phases;
 - the song-length timer and its Encore phase (the song loops for as long as a
   room lasts);
-- syncopation cards, combo effects beyond the chain, and Rest cards;
+- syncopation cards, combo effects beyond the finisher, and Rest cards;
 - adaptive music layers driven by Groove;
 - meta-progression and unlocks;
 - the turn-based accessibility mode with no timing requirement;

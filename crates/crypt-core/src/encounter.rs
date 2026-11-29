@@ -327,7 +327,7 @@ mod tests {
         e.update(t1, &[NoteKey::Hit]);
         let steps = e.update(t3 - 0.15, &[NoteKey::Hit]);
         assert_eq!(judged(&steps), [(3, MISS)]);
-        assert!(e.combat().chain_broken());
+        assert!(e.combat().placements()[1].failed);
     }
 
     #[test]
@@ -390,7 +390,8 @@ mod tests {
         c.place(0, 3).unwrap();
         e.perform(0.0);
         let steps = e.update(e.measure_end() + 1.0, &[]);
-        assert_eq!(judged(&steps), [(1, MISS), (2, MISS)]);
+        // A Miss fails only its own card, so slot 3 is still judged.
+        assert_eq!(judged(&steps), [(1, MISS), (2, MISS), (3, MISS)]);
         assert!(matches!(steps.last(), Some(Step::MeasureEnd { .. })));
     }
 

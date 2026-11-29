@@ -72,7 +72,7 @@ of `combat` FR-001 in the order listed.
   | 1    | Kick Drum                | Good    | On the downbeat: 7 damage, the Skeleton is at 1 HP and staggered. Its Strike moves to slot 7, which holds the player's note, so it is removed. |
   | 3    | Bat's Swoop, parried     | Perfect | No damage. The counter deals 2: the Bat is at 2 HP.                                                          |
   | 4    | Stick Strike             | Good    | Slot 4 is right after the Swoop, so the Bat is on the ground: 4 damage, it dies.                             |
-  | 7    | Stick Strike             | Perfect | 6 damage: the Skeleton dies.                                                                                 |
+  | 7    | Stick Strike             | Perfect | The last card, with every note clean: a finisher. 6 + 3 = 9 damage: the Skeleton dies.                        |
 
   At the end of the measure every note was clean, so Groove rises to ×2. The
   player has 30 HP. All five cards go to the discard pile.
@@ -83,7 +83,7 @@ of `combat` FR-001 in the order listed.
   | Slot | Note         | Grade   | Result                                             |
   |------|--------------|---------|----------------------------------------------------|
   | 1    | Stick Strike | Good    | 4 + 1 for Groove ×2 = 5 damage: the Slime is at 1 HP. |
-  | 2    | Stick Strike | Perfect | 4 + 2 + 1 = 7 damage: the Slime dies. **Room cleared.** |
+  | 2    | Stick Strike | Perfect | A finisher: 4 + 2 + 1 + 3 = 10 damage: the Slime dies. **Room cleared.** |
 
   At the end: the room is cleared on turn 2, the player has 30 HP, Groove is
   ×2, and the player gains 20 gold.
@@ -97,7 +97,8 @@ of `combat` FR-001 in the order listed.
 
 - The FR-004 playthrough passes note for note as an automated test against the
   combat core, checking after every note each enemy's HP and remaining notes,
-  the player's HP, block and evade, and the chain; and at the end of each turn
+  the player's HP, block and evade, and which cards failed; and at the end of
+  each turn
   the hand, the piles and the Groove tier.
 - A playtester who knows the cards can clear room 2 without losing HP.
 

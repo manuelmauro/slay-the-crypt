@@ -29,8 +29,8 @@ parry the enemies' with F.
 | F            |                                       | Parry enemy notes       |
 | Esc          | Pause                                 | Pause; resuming counts you back in |
 
-A card lands on its last note. A Miss breaks the chain: that card and every
-later card fizzle. A Perfect parry blocks the hit and counters for 2, a Good one
+A card lands on its last note. A Miss fails only that card. If every note so
+far was clean, your last card is a finisher and adds 3. A Perfect parry blocks the hit and counters for 2, a Good one
 halves it. Perfect timing is ±40 ms and Good ±100 ms. A clean measure raises
 your Groove, which adds damage to your attacks, and losing HP resets it.
 
