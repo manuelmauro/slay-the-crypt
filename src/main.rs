@@ -5,6 +5,7 @@ mod audio;
 mod calibration_screen;
 mod conductor;
 mod hud;
+mod logging;
 mod menus;
 mod run;
 mod ui;
@@ -14,16 +15,25 @@ use bevy::window::{PresentMode, WindowResolution};
 
 fn main() {
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Slay the Crypt".into(),
-                resolution: WindowResolution::new(1280, 720),
-                // judge-input-at-frame-time: no frame-rate cap.
-                present_mode: PresentMode::AutoNoVsync,
-                ..default()
-            }),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Slay the Crypt".into(),
+                        resolution: WindowResolution::new(1280, 720),
+                        // judge-input-at-frame-time: no frame-rate cap.
+                        present_mode: PresentMode::AutoNoVsync,
+                        // In the browser: draw into the page's canvas, fill
+                        // it, and keep arrow keys and Space from scrolling.
+                        canvas: Some("#bevy".into()),
+                        fit_canvas_to_parent: true,
+                        prevent_default_event_handling: true,
+                        ..default()
+                    }),
+                    ..default()
+                })
+                .set(logging::plugin()),
+        )
         .insert_resource(ClearColor(ui::palette::BACKGROUND))
         .add_plugins((
             conductor::ConductorPlugin,
@@ -33,6 +43,7 @@ fn main() {
             hud::HudPlugin,
             menus::MenuPlugin,
             calibration_screen::CalibrationPlugin,
+            logging::DiagnosticsPlugin,
         ))
         .add_systems(Startup, |mut commands: Commands| {
             commands.spawn(Camera2d);

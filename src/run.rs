@@ -1,15 +1,13 @@
 //! A run: room 1 then room 2, each fought turn by turn, composing then
 //! performing, with pause, victory and defeat (demo FR-003..FR-008).
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use bevy::audio::AudioSink;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use crypt_core::card::starter_deck;
 use crypt_core::combat::{Combat, Grade, Judgement, NoteKey, Outcome, PlaceError, SLOTS, Side};
-use crypt_core::content::{BEAT_SECONDS, PLAYER_MAX_HP, Room, run_rooms};
+use crypt_core::content::{PLAYER_MAX_HP, Room, run_rooms};
 use crypt_core::encounter::{Encounter, Step};
 
 use crate::conductor::{Conductor, ConductorSet, Music, Settings, set_music_paused};
@@ -62,12 +60,26 @@ pub struct RunState {
     pub cursor: u8,
     /// Why the last placement was refused, for the screen.
     pub notice: Option<&'static str>,
+    /// Seconds per beat at the run's tempo (beat-and-timing FR-001).
+    pub beat_seconds: f64,
+    /// A room that has just ended, playing out its measure (demo FR-005).
+    pub ending: Option<Ending>,
+    /// The run's deck seed; later rooms derive theirs from it.
+    pub seed: u64,
+}
+
+/// The rest of the measure after a room is cleared or lost (demo FR-005).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ending {
+    pub outcome: Outcome,
+    /// Song time (input time) at which the measure ends and the game moves on.
+    pub at: f64,
 }
 
 impl RunState {
-    pub fn new(seed: u64) -> Self {
+    pub fn new(seed: u64, beat_seconds: f64) -> Self {
         let rooms = run_rooms();
-        let encounter = start_room(&rooms[0], PLAYER_MAX_HP, seed);
+        let encounter = start_room(&rooms[0], PLAYER_MAX_HP, seed, beat_seconds);
         RunState {
             rooms,
             room: 0,
@@ -79,6 +91,9 @@ impl RunState {
             paused: false,
             cursor: 1,
             notice: None,
+            beat_seconds,
+            ending: None,
+            seed,
         }
     }
 
@@ -101,15 +116,20 @@ impl RunState {
 }
 
 /// demo FR-004: a fresh, shuffled deck each room; Groove and block start over.
-fn start_room(room: &Room, hp: u32, seed: u64) -> Encounter {
-    Encounter::start(Combat::new(room, starter_deck(), hp, seed), BEAT_SECONDS)
+fn start_room(room: &Room, hp: u32, seed: u64, beat_seconds: f64) -> Encounter {
+    Encounter::start(Combat::new(room, starter_deck(), hp, seed), beat_seconds)
 }
 
-fn seed() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0)
+/// A deck seed from how long the game has been running, to the nanosecond.
+/// The system clock is not available in the browser, and this is just as
+/// unpredictable: it depends on when the player pressed Start.
+fn seed_from(time: &Time<Real>) -> u64 {
+    time.elapsed().as_nanos() as u64
+}
+
+/// The seed of each later room, derived from the run's.
+fn room_seed(run_seed: u64, room: usize) -> u64 {
+    run_seed ^ (room as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
 /// A resolved step, for presentation.
@@ -147,11 +167,15 @@ fn begin_run(
     mut commands: Commands,
     mut conductor: ResMut<Conductor>,
     mut keys: ResMut<Messages<KeyboardInput>>,
+    settings: Res<Settings>,
+    time: Res<Time<Real>>,
 ) {
     // The key that started the run (Enter on a menu) must not reach the room.
     keys.clear();
-    conductor.reset(crate::audio::song_seconds());
-    commands.insert_resource(RunState::new(seed()));
+    conductor.reset(crate::audio::song_seconds(settings.tempo));
+    let seed = seed_from(&time);
+    info!("run started at {} BPM, seed {seed}", settings.tempo);
+    commands.insert_resource(RunState::new(seed, settings.beat_seconds()));
 }
 
 /// What a key does while composing (combat FR-007..FR-009).
@@ -219,9 +243,20 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64) {
         ComposeKey::Place(i) => match combat.place(i, cursor) {
             Ok(p) => {
                 let card = combat.placements()[p].card;
+                debug!(
+                    "placed {} from hand place {} on slot {cursor}",
+                    card.name(),
+                    i + 1
+                );
                 move_to = (cursor + card.length()).min(SLOTS);
             }
-            Err(e) => notice = Some(refusal(e)),
+            Err(e) => {
+                debug!(
+                    "placing hand place {} on slot {cursor} refused: {e:?}",
+                    i + 1
+                );
+                notice = Some(refusal(e));
+            }
         },
         ComposeKey::Cursor(Side::Left) => move_to = cursor.saturating_sub(1).max(1),
         ComposeKey::Cursor(Side::Right) => move_to = (cursor + 1).min(SLOTS),
@@ -233,11 +268,20 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64) {
         ComposeKey::Remove => {
             if let Some(p) = combat.placement_at(cursor) {
                 move_to = combat.placements()[p].start;
+                debug!("took back {}", combat.placements()[p].card.name());
                 combat.unplace(p);
             }
         }
         ComposeKey::Perform => {
             run.encounter.perform(now);
+            let e = &run.encounter;
+            info!(
+                "perform turn {}: Enter at {now:.3}, slot 1 at {:.3}, measure ends {:.3}, {} notes",
+                e.combat().turn(),
+                e.slot_time(1),
+                e.measure_end(),
+                e.combat().notes().len()
+            );
             move_to = 1;
         }
     }
@@ -263,23 +307,48 @@ fn play_room(
         if message.repeat || message.state != ButtonState::Pressed {
             continue;
         }
+        let performing = run.encounter.is_performing();
+        debug!(
+            "key {:?} at {now:.3} ({})",
+            message.key_code,
+            if run.paused {
+                "paused"
+            } else if performing {
+                "performing"
+            } else {
+                "composing"
+            }
+        );
         if message.key_code == KeyCode::Escape {
             // demo FR-008: pause, or resume with a count-in.
             run.paused = !run.paused;
             conductor.set_paused(run.paused);
             set_music_paused(&sinks, run.paused);
             keys.clear();
-            if !run.paused {
+            if run.paused {
+                info!("paused at song time {:.3}", conductor.song_time());
+            } else {
                 let resumed = conductor.song_time();
                 run.encounter.resume(resumed);
+                info!(
+                    "resumed at song time {resumed:.3}; slot 1 now at {:.3}",
+                    run.encounter.slot_time(1)
+                );
             }
             continue;
         }
         if run.paused {
             continue;
         }
-        if run.encounter.is_performing() {
-            keys.extend(perform_key(message.key_code));
+        if run.ending.is_some() {
+            debug!("{:?} ignored: the room is over", message.key_code);
+            continue;
+        }
+        if performing {
+            match perform_key(message.key_code) {
+                Some(key) => keys.push(key),
+                None => debug!("{:?} does nothing while performing", message.key_code),
+            }
         } else if let Some(key) = compose_key(message.key_code) {
             compose(&mut run, key, now);
         }
@@ -291,6 +360,7 @@ fn play_room(
     let room = run.room;
     let steps = run.encounter.update(now, &keys);
     for step in &steps {
+        log_step(&run.encounter, step, now);
         if let Step::Note {
             judgement: Some(j), ..
         } = step
@@ -302,29 +372,79 @@ fn play_room(
         steps_out.write(RoomStep { room, step });
     }
 
-    match run.combat().outcome() {
-        None => {}
-        Some(Outcome::Cleared { gold }) => {
-            let turns = run.combat().turn();
-            let hp = run.hp();
-            run.gold += gold;
-            run.room_turns.push(turns);
-            cleared_out.write(RoomCleared { room, gold });
-            if run.room + 1 < run.rooms.len() {
-                // demo FR-005: the next room starts composing at once.
+    // demo FR-005: when the room ends, its measure plays out first.
+    if run.ending.is_none()
+        && let Some(outcome) = run.combat().outcome()
+    {
+        let turns = run.combat().turn();
+        let hp = run.hp();
+        run.room_turns.push(turns);
+        match outcome {
+            Outcome::Cleared { gold } => {
+                info!(
+                    "room {} cleared on turn {turns} at {now:.3}: +{gold} gold, HP {hp}",
+                    room + 1
+                );
+                run.gold += gold;
+                cleared_out.write(RoomCleared { room, gold });
+            }
+            Outcome::Defeated => info!("defeated in room {} on turn {turns} at {now:.3}", room + 1),
+        }
+        let at = run.encounter.measure_end();
+        run.ending = Some(Ending { outcome, at });
+    }
+    if let Some(ending) = run.ending
+        && now >= ending.at
+    {
+        info!("moving on from room {} at {now:.3}", room + 1);
+        run.ending = None;
+        match ending.outcome {
+            Outcome::Cleared { .. } if run.room + 1 < run.rooms.len() => {
+                let hp = run.hp();
                 run.room += 1;
-                run.encounter = start_room(run.current_room(), hp, seed());
+                let seed = room_seed(run.seed, run.room);
+                run.encounter = start_room(run.current_room(), hp, seed, run.beat_seconds);
                 run.cursor = 1;
-            } else {
+            }
+            Outcome::Cleared { .. } => {
                 run.result = Some(RunResult::Victory);
                 next_state.set(AppState::Results);
             }
+            Outcome::Defeated => {
+                run.result = Some(RunResult::Defeat);
+                next_state.set(AppState::Results);
+            }
         }
-        Some(Outcome::Defeated) => {
-            let turns = run.combat().turn();
-            run.room_turns.push(turns);
-            run.result = Some(RunResult::Defeat);
-            next_state.set(AppState::Results);
+    }
+}
+
+/// One line per judged note, with how far from its slot it was played, and
+/// one per measure end.
+fn log_step(encounter: &Encounter, step: &Step, now: f64) {
+    match step {
+        Step::Note {
+            slot,
+            judgement,
+            events,
+        } => {
+            let t = encounter.slot_time(*slot);
+            let what = match judgement {
+                Some(j) => format!("{j:?}"),
+                None => "landed".to_string(),
+            };
+            info!(
+                "slot {slot}: {what} at {now:.3}, {:+.0} ms from {t:.3}",
+                (now - t) * 1000.0
+            );
+            for event in events {
+                debug!("  {event:?}");
+            }
+        }
+        Step::MeasureEnd { events } => {
+            info!("measure ended at {now:.3}");
+            for event in events {
+                debug!("  {event:?}");
+            }
         }
     }
 }
@@ -498,19 +618,33 @@ mod tests {
     #[test]
     fn performing_nothing_until_defeat_ends_the_run() {
         let mut app = app();
-        let mut t = 0.0;
         for _ in 0..200 {
-            if run(&app).result.is_some() {
+            press(&mut app, KeyCode::Enter);
+            // Just after slot 8's window, still inside the measure.
+            let inside = run(&app).encounter.slot_time(8) + 0.11;
+            at(&mut app, inside);
+            app.update();
+            if run(&app).ending.is_some() {
                 break;
             }
-            press(&mut app, KeyCode::Enter);
-            t = run(&app).encounter.measure_end().max(t) + 0.01;
-            at(&mut app, t);
+            let end = run(&app).encounter.measure_end() + 0.01;
+            at(&mut app, end);
             app.update();
         }
-        assert_eq!(run(&app).result, Some(RunResult::Defeat));
         assert_eq!(run(&app).hp(), 0);
+        // demo FR-005: the measure plays out before the defeat screen.
+        let ending = run(&app).ending.expect("the room is ending");
+        assert_eq!(ending.outcome, Outcome::Defeated);
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Run
+        );
+        press(&mut app, KeyCode::Enter);
+        assert!(run(&app).ending.is_some(), "keys do nothing meanwhile");
+        at(&mut app, ending.at);
         app.update();
+        app.update();
+        assert_eq!(run(&app).result, Some(RunResult::Defeat));
         assert_eq!(
             *app.world().resource::<State<AppState>>().get(),
             AppState::Results

@@ -34,7 +34,8 @@ and 4 of every measure, so each turn the player must parry or block twice. A
 downbeat Kick Drum pushes the first Strike from slot 3 to slot 5, and a note
 already placed on slot 5 cancels it.
 
-Both rooms are in **The Basement**, at 90 BPM in 4/4. Enemies stand in the row
+Both rooms are in **The Basement**, in 4/4 at the chosen tempo (`beat-and-timing`
+FR-001). Enemies stand in the row
 of `combat` FR-001 in the order listed.
 
 ## Requirements

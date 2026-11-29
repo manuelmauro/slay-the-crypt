@@ -2,11 +2,16 @@
 
 use crate::enemy::EnemySpec;
 
-/// The demo song's tempo (beat-and-timing FR-001).
-pub const BPM: f64 = 90.0;
+/// The tempos the player can choose, in BPM (beat-and-timing FR-001).
+pub const TEMPOS: [u32; 3] = [70, 80, 90];
 
-/// Seconds between beats.
-pub const BEAT_SECONDS: f64 = 60.0 / BPM;
+/// The tempo until the player chooses another.
+pub const DEFAULT_TEMPO: u32 = 80;
+
+/// Seconds between beats at `bpm`.
+pub fn beat_seconds(bpm: u32) -> f64 {
+    60.0 / f64::from(bpm)
+}
 
 /// Beats in a measure (4/4, beat-and-timing FR-001).
 pub const BEATS_PER_MEASURE: u32 = 4;
@@ -72,8 +77,11 @@ mod tests {
     }
 
     #[test]
-    fn beats_are_two_thirds_of_a_second_apart() {
-        assert!((BEAT_SECONDS - 2.0 / 3.0).abs() < 1e-12);
+    fn the_default_tempo_is_80_bpm_with_beats_750_ms_apart() {
+        assert_eq!(DEFAULT_TEMPO, 80);
+        assert!(TEMPOS.contains(&DEFAULT_TEMPO));
+        assert!((beat_seconds(DEFAULT_TEMPO) - 0.75).abs() < 1e-12);
+        assert!((beat_seconds(90) - 2.0 / 3.0).abs() < 1e-12);
     }
 
     #[test]

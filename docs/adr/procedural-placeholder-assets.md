@@ -19,7 +19,7 @@ Proposed
 
 ## Context
 
-The demo needs a song at exactly 90 BPM, a calibration click, sprites for the
+The demo needs a song at exactly each tempo it offers, a calibration click, sprites for the
 player and three enemies, and icons for five cards and seven enemy intents
 (`demo` FR-010). There is no artist or composer yet. Hand-made placeholder
 files would need tooling to edit, would bloat the repository with binaries
@@ -31,8 +31,9 @@ from the grid would break `beat-and-timing` FR-002.
 - The song and the click are synthesised at startup in `src/audio.rs` and handed
   to `bevy_audio` as in-memory 16-bit mono WAV data. This needs Bevy's `wav`
   feature.
-- The song is eight measures in A minor at 44.1 kHz. At 90 BPM a beat is exactly
-  29 400 samples, and every beat's onset is its first sample, so song time and
+- The song is eight measures in A minor at 44.1 kHz, synthesised once for each
+  tempo. At 70, 80 and 90 BPM a beat is exactly 37 800, 33 075 and 29 400
+  samples, and every beat's onset is its first sample, so song time and
   the beat grid agree exactly. The song loops seamlessly.
 - Sprites and icons are text bitmaps in `src/art.rs`, one character per pixel,
   turned into nearest-sampled images at startup. Arrow icons are rotations of

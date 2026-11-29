@@ -24,6 +24,7 @@ pub mod palette {
     pub const SKILL: Color = Color::srgb(0.14, 0.24, 0.38);
     pub const OPEN: Color = Color::srgb(0.14, 0.28, 0.16);
     pub const SPLAT: Color = Color::srgb(0.42, 0.18, 0.5);
+    pub const PARRY: Color = Color::srgb(1.0, 0.45, 0.35);
 }
 
 /// A full-window column with the game's background.

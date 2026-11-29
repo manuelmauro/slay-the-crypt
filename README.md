@@ -11,7 +11,8 @@ just release   # build an optimised binary
 ```
 
 From the title screen, **Calibrate** once per session to set your input and
-visual offsets, then **Start**.
+visual offsets, pick a **Tempo** (70, 80 or 90 BPM; 80 by default), then
+**Start**.
 
 Each turn is one measure. First you **compose**: the enemies' notes are
 already on the eight-slot staff, and you place cards around them. Nothing is
@@ -31,7 +32,9 @@ parry the enemies' with F.
 
 A card lands on its last note. A Miss fails only that card. If every note so
 far was clean, your last card is a finisher and adds 3. A Perfect parry blocks the hit and counters for 2, a Good one
-halves it. Perfect timing is ±40 ms and Good ±100 ms. A clean measure raises
+halves it. Perfect timing is ±40 ms and Good ±100 ms. While you perform, a line
+sweeps across the staff, each coming note fills up and is full exactly on its
+beat, and each note shows its key. A clean measure raises
 your Groove, which adds damage to your attacks, and losing HP resets it.
 
 ## Layout

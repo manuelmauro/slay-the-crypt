@@ -6,30 +6,45 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use crypt_core::content::{BEAT_SECONDS, BEATS_PER_MEASURE};
+use crypt_core::content::{BEATS_PER_MEASURE, TEMPOS, beat_seconds};
 
-use crate::conductor::Music;
+use crate::conductor::{Music, Settings};
 use crate::run::AppState;
 
 pub const SAMPLE_RATE: u32 = 44_100;
-/// Samples per beat at 90 BPM: exactly 29 400.
-pub const BEAT_SAMPLES: usize = (SAMPLE_RATE as f64 * BEAT_SECONDS + 0.5) as usize;
 /// The song loops every eight measures (beat-and-timing FR-004).
 pub const SONG_MEASURES: u32 = 8;
 
-pub fn song_seconds() -> f64 {
-    f64::from(SONG_MEASURES * BEATS_PER_MEASURE) * BEAT_SECONDS
+/// Samples per beat at `bpm`: a whole number at every offered tempo
+/// (procedural-placeholder-assets).
+pub fn beat_samples(bpm: u32) -> usize {
+    (SAMPLE_RATE * 60 / bpm) as usize
+}
+
+pub fn song_seconds(bpm: u32) -> f64 {
+    f64::from(SONG_MEASURES * BEATS_PER_MEASURE) * beat_seconds(bpm)
 }
 
 /// The click loops every measure.
-pub fn click_seconds() -> f64 {
-    f64::from(BEATS_PER_MEASURE) * BEAT_SECONDS
+pub fn click_seconds(bpm: u32) -> f64 {
+    f64::from(BEATS_PER_MEASURE) * beat_seconds(bpm)
 }
 
+/// The song and the click at each tempo.
 #[derive(Resource)]
 pub struct Tracks {
-    pub song: Handle<AudioSource>,
-    pub click: Handle<AudioSource>,
+    songs: Vec<(u32, Handle<AudioSource>)>,
+    clicks: Vec<(u32, Handle<AudioSource>)>,
+}
+
+impl Tracks {
+    fn at(tracks: &[(u32, Handle<AudioSource>)], bpm: u32) -> Handle<AudioSource> {
+        tracks
+            .iter()
+            .find(|(t, _)| *t == bpm)
+            .map(|(_, h)| h.clone())
+            .expect("a track for every offered tempo")
+    }
 }
 
 pub struct SynthPlugin;
@@ -42,18 +57,18 @@ impl Plugin for SynthPlugin {
     }
 }
 
-fn play_song(mut commands: Commands, tracks: Res<Tracks>) {
+fn play_song(mut commands: Commands, tracks: Res<Tracks>, settings: Res<Settings>) {
     commands.spawn((
-        AudioPlayer(tracks.song.clone()),
+        AudioPlayer(Tracks::at(&tracks.songs, settings.tempo)),
         PlaybackSettings::LOOP,
         Music,
         DespawnOnExit(AppState::Run),
     ));
 }
 
-fn play_click(mut commands: Commands, tracks: Res<Tracks>) {
+fn play_click(mut commands: Commands, tracks: Res<Tracks>, settings: Res<Settings>) {
     commands.spawn((
-        AudioPlayer(tracks.click.clone()),
+        AudioPlayer(Tracks::at(&tracks.clicks, settings.tempo)),
         PlaybackSettings::LOOP,
         Music,
         DespawnOnExit(AppState::Calibration),
@@ -61,13 +76,14 @@ fn play_click(mut commands: Commands, tracks: Res<Tracks>) {
 }
 
 fn synthesise(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
-    let song = sources.add(AudioSource {
-        bytes: Arc::from(wav(&song())),
-    });
-    let click = sources.add(AudioSource {
-        bytes: Arc::from(wav(&click())),
-    });
-    commands.insert_resource(Tracks { song, click });
+    let mut add = |samples: Vec<f32>| {
+        sources.add(AudioSource {
+            bytes: Arc::from(wav(&samples)),
+        })
+    };
+    let songs = TEMPOS.map(|bpm| (bpm, add(song(bpm)))).into();
+    let clicks = TEMPOS.map(|bpm| (bpm, add(click(bpm)))).into();
+    commands.insert_resource(Tracks { songs, clicks });
 }
 
 /// 16-bit mono PCM WAV.
@@ -166,12 +182,13 @@ fn note(freq: f32, len: f32, gain: f32, square: bool) -> impl Iterator<Item = f3
     })
 }
 
-/// Eight measures in A minor: Am, F, C, G, twice.
-pub fn song() -> Vec<f32> {
+/// Eight measures in A minor at `bpm`: Am, F, C, G, twice.
+pub fn song(bpm: u32) -> Vec<f32> {
+    let beat_len = beat_samples(bpm);
     let beats = (SONG_MEASURES * BEATS_PER_MEASURE) as usize;
-    let mut buf = vec![0.0f32; beats * BEAT_SAMPLES];
+    let mut buf = vec![0.0f32; beats * beat_len];
     let mut noise = Noise(0x1234_5678);
-    let eighth = BEAT_SAMPLES / 2;
+    let eighth = beat_len / 2;
     let roots = [110.0, 87.31, 130.81, 98.0];
     // A minor pentatonic melody, one note per beat, per chord.
     let melody: [[f32; 4]; 4] = [
@@ -181,7 +198,7 @@ pub fn song() -> Vec<f32> {
         [587.33, 523.25, 493.88, 392.0],
     ];
     for beat in 0..beats {
-        let start = beat * BEAT_SAMPLES;
+        let start = beat * beat_len;
         let in_measure = beat % BEATS_PER_MEASURE as usize;
         let chord = (beat / BEATS_PER_MEASURE as usize) % roots.len();
         let root = roots[chord];
@@ -223,16 +240,17 @@ pub fn song() -> Vec<f32> {
     buf
 }
 
-/// One measure of clicks, the downbeat higher (beat-and-timing FR-011).
-pub fn click() -> Vec<f32> {
+/// One measure of clicks at `bpm`, the downbeat higher (beat-and-timing FR-011).
+pub fn click(bpm: u32) -> Vec<f32> {
+    let beat_len = beat_samples(bpm);
     let beats = BEATS_PER_MEASURE as usize;
-    let mut buf = vec![0.0f32; beats * BEAT_SAMPLES];
+    let mut buf = vec![0.0f32; beats * beat_len];
     for beat in 0..beats {
         let freq = if beat == 0 { 1760.0 } else { 1320.0 };
         let len = (0.03 * SAMPLE_RATE as f32) as usize;
         add(
             &mut buf,
-            beat * BEAT_SAMPLES,
+            beat * beat_len,
             (0..len).map(move |n| {
                 let t = seconds(n);
                 (TAU * freq * t).sin() * (-t * 120.0).exp() * 0.8
@@ -247,25 +265,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_beat_is_a_whole_number_of_samples() {
-        assert_eq!(BEAT_SAMPLES, 29_400);
-        assert!((BEAT_SAMPLES as f64 / SAMPLE_RATE as f64 - BEAT_SECONDS).abs() < 1e-12);
+    fn a_beat_is_a_whole_number_of_samples_at_every_tempo() {
+        assert_eq!(TEMPOS.map(beat_samples), [37_800, 33_075, 29_400]);
+        for bpm in TEMPOS {
+            let exact = beat_samples(bpm) as f64 / f64::from(SAMPLE_RATE);
+            assert!((exact - beat_seconds(bpm)).abs() < 1e-12, "{bpm}");
+        }
     }
 
     #[test]
-    fn the_song_is_a_whole_number_of_measures() {
-        let song = song();
-        assert_eq!(song.len(), 32 * BEAT_SAMPLES);
-        assert!(song.iter().all(|s| s.abs() <= 1.0));
+    fn the_song_and_click_are_whole_numbers_of_measures() {
+        for bpm in TEMPOS {
+            let song = song(bpm);
+            assert_eq!(song.len(), 32 * beat_samples(bpm));
+            assert!(song.iter().all(|s| s.abs() <= 1.0));
+            assert_eq!(click(bpm).len(), 4 * beat_samples(bpm));
+            assert!((song_seconds(bpm) - 32.0 * beat_seconds(bpm)).abs() < 1e-9);
+            assert!((click_seconds(bpm) - 4.0 * beat_seconds(bpm)).abs() < 1e-9);
+        }
     }
 
     #[test]
     fn every_beat_starts_with_its_onset() {
         // The sample right after each beat's start is louder than the quiet
         // just before it, so the beat is where the ear hears it.
-        let song = song();
+        let bpm = 80;
+        let song = song(bpm);
         for beat in 1..32 {
-            let start = beat * BEAT_SAMPLES;
+            let start = beat * beat_samples(bpm);
             let before: f32 = song[start - 200..start - 50].iter().map(|s| s.abs()).sum();
             let after: f32 = song[start..start + 150].iter().map(|s| s.abs()).sum();
             assert!(after > before, "beat {beat}");

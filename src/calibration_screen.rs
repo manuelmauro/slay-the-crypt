@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use crypt_core::calibration::{Attempt, PRESSES};
-use crypt_core::content::{BEAT_SECONDS, BEATS_PER_MEASURE};
+use crypt_core::content::BEATS_PER_MEASURE;
 
 use crate::audio::click_seconds;
 use crate::conductor::{Conductor, Settings};
@@ -45,10 +45,10 @@ struct Detail;
 #[derive(Component)]
 struct Marker;
 
-fn enter(mut commands: Commands, mut conductor: ResMut<Conductor>) {
-    conductor.reset(click_seconds());
+fn enter(mut commands: Commands, mut conductor: ResMut<Conductor>, settings: Res<Settings>) {
+    conductor.reset(click_seconds(settings.tempo));
     commands.insert_resource(Calibration {
-        phase: Phase::Input(Attempt::new(BEAT_SECONDS, 0)),
+        phase: Phase::Input(Attempt::new(settings.beat_seconds(), 0)),
     });
     commands
         .spawn((ui::centred_screen(), DespawnOnExit(AppState::Calibration)))
@@ -71,8 +71,8 @@ fn enter(mut commands: Commands, mut conductor: ResMut<Conductor>) {
 }
 
 /// The first song beat of the next whole measure after `now`.
-fn next_measure(now: f64) -> i64 {
-    let beat = (now / BEAT_SECONDS).ceil() as i64 + 1;
+fn next_measure(now: f64, beat_seconds: f64) -> i64 {
+    let beat = (now / beat_seconds).ceil() as i64 + 1;
     let m = i64::from(BEATS_PER_MEASURE);
     (beat + m - 1) / m * m
 }
@@ -101,7 +101,8 @@ fn calibrate(
         }
         Phase::Proposal(proposal) => {
             if keys.just_pressed(KeyCode::KeyR) {
-                cal.phase = Phase::Input(Attempt::new(BEAT_SECONDS, next_measure(now)));
+                let beat = settings.beat_seconds();
+                cal.phase = Phase::Input(Attempt::new(beat, next_measure(now, beat)));
             } else if keys.just_pressed(KeyCode::Enter)
                 && let Some(offset) = *proposal
             {
@@ -171,8 +172,9 @@ fn draw(
     }
     // The marker flashes on every beat, shifted by the visual offset.
     let visual = settings.visual_time(&conductor);
-    let beat = (visual / BEAT_SECONDS).floor();
-    let since = visual - beat * BEAT_SECONDS;
+    let beat_seconds = settings.beat_seconds();
+    let beat = (visual / beat_seconds).floor();
+    let since = visual - beat * beat_seconds;
     let downbeat = (beat as i64).rem_euclid(i64::from(BEATS_PER_MEASURE)) == 0;
     if let Ok(mut bg) = marker.single_mut() {
         bg.0 = if since < 0.1 && visual >= 0.0 {

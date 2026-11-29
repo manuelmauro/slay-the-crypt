@@ -7,9 +7,9 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 use crypt_core::card::{Card, CardKind};
 use crypt_core::combat::{
-    Combat, CombatEvent, Grade, HAND_SIZE, Note, NoteState, Owner, Phase, SLOTS,
+    Combat, CombatEvent, Grade, HAND_SIZE, Note, NoteState, Outcome, Owner, Phase, SLOTS,
 };
-use crypt_core::content::{BEAT_SECONDS, BEATS_PER_MEASURE, MAX_ENEMIES, PLAYER_MAX_HP};
+use crypt_core::content::{BEATS_PER_MEASURE, MAX_ENEMIES, PLAYER_MAX_HP};
 use crypt_core::encounter::Step;
 use crypt_core::enemy::{EnemyId, Move};
 
@@ -78,6 +78,18 @@ struct Cell(u8);
 struct CellIcon(u8);
 #[derive(Component)]
 struct CellText(u8);
+/// The approach fill of a slot's note (beat-and-timing FR-015).
+#[derive(Component)]
+struct CellFill(u8);
+/// The key that plays a slot's note.
+#[derive(Component)]
+struct CellKey(u8);
+/// The line sweeping across the staff while performing.
+#[derive(Component)]
+struct Playhead;
+
+/// Distance between the left edges of neighbouring staff cells.
+const CELL_PITCH: f32 = CELL_WIDTH + 6.0;
 
 #[derive(Component)]
 struct PlayerLine;
@@ -313,7 +325,7 @@ fn staff(parent: &mut ChildSpawnerCommands, art: &Art) {
     parent
         .spawn(Node {
             flex_direction: FlexDirection::Row,
-            column_gap: Val::Px(6.0),
+            column_gap: Val::Px(CELL_PITCH - CELL_WIDTH),
             ..default()
         })
         .with_children(|row| {
@@ -334,6 +346,29 @@ fn staff(parent: &mut ChildSpawnerCommands, art: &Art) {
                     Cell(slot),
                 ))
                 .with_children(|c| {
+                    // Drawn first, so behind everything else in the cell.
+                    c.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.0),
+                            bottom: Val::Px(0.0),
+                            width: Val::Percent(100.0),
+                            height: Val::Percent(0.0),
+                            ..default()
+                        },
+                        BackgroundColor(Color::NONE),
+                        CellFill(slot),
+                    ));
+                    c.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            top: Val::Px(2.0),
+                            right: Val::Px(5.0),
+                            ..default()
+                        },
+                        ui::text("", 18.0, palette::GOLD),
+                        CellKey(slot),
+                    ));
                     let label = if slot % 2 == 1 {
                         format!("{}", slot.div_ceil(2))
                     } else {
@@ -358,6 +393,18 @@ fn staff(parent: &mut ChildSpawnerCommands, art: &Art) {
                     c.spawn((ui::text("", 12.0, palette::TEXT), CellText(slot)));
                 });
             }
+            row.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px(-6.0),
+                    width: Val::Px(4.0),
+                    height: Val::Px(124.0),
+                    ..default()
+                },
+                BackgroundColor(palette::TEXT),
+                Visibility::Hidden,
+                Playhead,
+            ));
         });
 }
 
@@ -626,7 +673,7 @@ fn draw_enemies(
     }
     for (t, mut text) in &mut texts {
         if t.0 < enemies.len() {
-            text.0 = enemy_lines(combat, t.0);
+            set_text(&mut text, enemy_lines(combat, t.0));
         }
     }
 }
@@ -640,6 +687,8 @@ struct CellView {
     icon: Option<Icon>,
     text: String,
     text_color: Color,
+    /// The key that plays its note, and that key's colour.
+    key: Option<(&'static str, Color)>,
 }
 
 fn grade_label(state: NoteState) -> Option<(&'static str, Color)> {
@@ -664,18 +713,21 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
         icon: None,
         text: String::new(),
         text_color: palette::TEXT,
+        key: None,
     };
     if let Some((_, p)) = placement {
         view.background = match p.card.kind() {
             CardKind::Attack => palette::ATTACK,
             CardKind::Skill => palette::SKILL,
         };
-        if p.failed {
+        // A failed card, or one left unplayed when the room ended (demo FR-005).
+        if p.failed || (combat.outcome().is_some() && !p.resolved) {
             view.background = palette::CARD_DIM;
         }
         let is_note = p.note_slots().any(|s| s == slot);
         if is_note {
             view.icon = Some(Icon::for_card(p.card));
+            view.key = Some(("J", palette::GOLD));
         }
         if slot == p.start {
             view.text = match p.target.and_then(|id| combat.enemy(id)) {
@@ -706,6 +758,7 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
             palette::WARNING
         };
         view.icon = Some(Icon::for_move(m));
+        view.key = m.parryable().then_some(("F", palette::PARRY));
         view.text = format!("{} {}", m.name(), m.damage());
         if n.state == NoteState::Landed {
             view.text = "landed".into();
@@ -718,53 +771,137 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
     view
 }
 
-/// The slot the playhead is on, from visual time, while performing.
-fn playhead(run: &RunState, visual: f64) -> Option<u8> {
-    if !run.encounter.is_performing() {
+/// Where the playhead is drawn, in pixels from the staff's left edge: over a
+/// slot's centre exactly at that slot's time (beat-and-timing FR-015). `None`
+/// outside the measure.
+fn playhead_x(slot_one: f64, measure_end: f64, eighth: f64, visual: f64) -> Option<f32> {
+    if visual < slot_one - eighth / 2.0 || visual > measure_end {
         return None;
     }
-    let start = run.encounter.slot_time(1);
-    let eighth = BEAT_SECONDS / 2.0;
-    let k = ((visual - start) / eighth + 0.5).floor();
-    (0.0..f64::from(SLOTS)).contains(&k).then(|| k as u8 + 1)
+    let slots = ((visual - slot_one) / eighth) as f32;
+    let x = CELL_WIDTH / 2.0 + slots * CELL_PITCH;
+    Some(x.clamp(
+        0.0,
+        f32::from(SLOTS) * CELL_PITCH - (CELL_PITCH - CELL_WIDTH),
+    ))
 }
 
-#[allow(clippy::type_complexity)]
+/// How full a note's approach fill is: from 0 a beat before its time to 1
+/// exactly on it (beat-and-timing FR-015).
+fn approach(note_time: f64, beat: f64, visual: f64) -> f32 {
+    (1.0 - (note_time - visual) / beat).clamp(0.0, 1.0) as f32
+}
+
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn draw_staff(
     run: Res<RunState>,
     art: Res<Art>,
     conductor: Res<Conductor>,
     settings: Res<Settings>,
-    mut cells: Query<(&Cell, &mut BackgroundColor, &mut BorderColor)>,
-    mut icons: Query<(&CellIcon, &mut ImageNode, &mut Visibility)>,
-    mut texts: Query<(&CellText, &mut Text, &mut TextColor)>,
+    mut cells: Query<(&Cell, &mut BackgroundColor, &mut BorderColor), Without<CellFill>>,
+    mut fills: Query<
+        (&CellFill, &mut Node, &mut BackgroundColor),
+        (Without<Cell>, Without<Playhead>),
+    >,
+    mut playhead: Query<
+        (&mut Node, &mut Visibility),
+        (With<Playhead>, Without<CellFill>, Without<CellIcon>),
+    >,
+    mut icons: Query<(&CellIcon, &mut ImageNode, &mut Visibility), Without<Playhead>>,
+    mut texts: ParamSet<(
+        Query<(&CellText, &mut Text, &mut TextColor)>,
+        Query<(&CellKey, &mut Text, &mut TextColor)>,
+    )>,
 ) {
     let combat = run.combat();
     let composing = combat.phase() == Phase::Composing;
-    let head = playhead(&run, settings.visual_time(&conductor));
+    let performing = run.encounter.is_performing();
+    // demo FR-005: after the room ends, the playhead finishes the bar.
+    let sweeping = performing || run.ending.is_some();
+    let visual = settings.visual_time(&conductor);
     for (cell, mut bg, mut border) in &mut cells {
-        bg.0 = cell_view(combat, cell.0).background;
-        *border = BorderColor::all(if composing && run.cursor == cell.0 {
+        bg.set_if_neq(BackgroundColor(cell_view(combat, cell.0).background));
+        border.set_if_neq(BorderColor::all(if composing && run.cursor == cell.0 {
             palette::GOLD
-        } else if head == Some(cell.0) {
-            palette::TEXT
         } else {
             palette::TILE_EDGE
-        });
+        }));
+    }
+    // beat-and-timing FR-015: the approach fill of each note still to come.
+    for (fill, mut node, mut bg) in &mut fills {
+        let note = combat
+            .notes()
+            .iter()
+            .find(|n| n.slot == fill.0 && n.is_pending() && n.key().is_some());
+        let (level, color) = match note {
+            Some(n) if performing => (
+                approach(run.encounter.slot_time(n.slot), run.beat_seconds, visual),
+                match n.owner {
+                    Owner::Player(_) => palette::GOLD.with_alpha(0.45),
+                    Owner::Enemy(..) => palette::PARRY.with_alpha(0.45),
+                },
+            ),
+            _ => (0.0, Color::NONE),
+        };
+        let height = Val::Percent(level * 100.0);
+        if node.height != height {
+            node.height = height;
+        }
+        bg.set_if_neq(BackgroundColor(color));
+    }
+    if let Ok((mut node, mut vis)) = playhead.single_mut() {
+        let x = sweeping
+            .then(|| {
+                playhead_x(
+                    run.encounter.slot_time(1),
+                    run.encounter.measure_end(),
+                    run.beat_seconds / 2.0,
+                    visual,
+                )
+            })
+            .flatten();
+        match x {
+            Some(x) => {
+                node.left = Val::Px(x - 2.0);
+                vis.set_if_neq(Visibility::Inherited);
+            }
+            None => {
+                vis.set_if_neq(Visibility::Hidden);
+            }
+        }
     }
     for (icon, mut image, mut vis) in &mut icons {
         match cell_view(combat, icon.0).icon {
             Some(i) => {
-                image.image = art.icon(i);
-                *vis = Visibility::Inherited;
+                let handle = art.icon(i);
+                if image.image != handle {
+                    image.image = handle;
+                }
+                vis.set_if_neq(Visibility::Inherited);
             }
-            None => *vis = Visibility::Hidden,
+            None => {
+                vis.set_if_neq(Visibility::Hidden);
+            }
         }
     }
-    for (t, mut text, mut color) in &mut texts {
+    for (t, mut text, mut color) in &mut texts.p0() {
         let view = cell_view(combat, t.0);
-        text.0 = view.text;
-        color.0 = view.text_color;
+        set_text(&mut text, view.text);
+        color.set_if_neq(TextColor(view.text_color));
+    }
+    for (k, mut text, mut color) in &mut texts.p1() {
+        let (key, c) = cell_view(combat, k.0).key.unwrap_or(("", palette::TEXT));
+        set_text(&mut text, key);
+        color.set_if_neq(TextColor(c));
+    }
+}
+
+/// Changes a text only when its content differs, so unchanged text is not
+/// laid out again every frame.
+fn set_text(text: &mut Mut<Text>, value: impl Into<String>) {
+    let value = value.into();
+    if text.0 != value {
+        text.0 = value;
     }
 }
 
@@ -796,7 +933,7 @@ fn draw_player(
         if let Some(fill) = combat.fill_bonus() {
             parts.push(format!("Fill +{fill}"));
         }
-        text.0 = parts.join("   ");
+        set_text(&mut text, parts.join("   "));
     }
 }
 
@@ -869,12 +1006,12 @@ fn draw_hand(
     }
     for (slot, mut text, mut color) in &mut names {
         let v = view(slot.0);
-        text.0 = v.title;
+        set_text(&mut text, v.title);
         color.0 = fade(palette::TEXT, v.lit);
     }
     for (slot, mut text, mut color) in &mut texts {
         let v = view(slot.0);
-        text.0 = v.line;
+        set_text(&mut text, v.line);
         color.0 = fade(palette::SUBTLE, v.lit);
     }
 }
@@ -895,7 +1032,7 @@ fn draw_top_bar(
     let combat = run.combat();
     let player = combat.player();
     for (which, mut text) in &mut texts {
-        text.0 = match which {
+        let value = match which {
             TopText::Hp => format!("HP {}/{}", player.hp, PLAYER_MAX_HP),
             TopText::Block => {
                 if player.evade {
@@ -908,11 +1045,12 @@ fn draw_top_bar(
             TopText::Gold => format!("Gold {}", run.gold),
             TopText::Room => format!("{} - Turn {}", run.current_room().name, combat.turn()),
         };
+        set_text(&mut text, value);
     }
 
     let visual = settings.visual_time(&conductor);
-    let beat = (visual / BEAT_SECONDS).floor();
-    let since = visual - beat * BEAT_SECONDS;
+    let beat = (visual / run.beat_seconds).floor();
+    let since = visual - beat * run.beat_seconds;
     let current = (beat as i64).rem_euclid(i64::from(BEATS_PER_MEASURE)) as u32;
     let started = visual >= 0.0 && !conductor.is_paused();
     for (pip, mut bg, mut border) in &mut beat_pips {
@@ -960,10 +1098,13 @@ fn draw_side(
         combat.discard_pile()
     ));
     if let Ok(mut text) = status.single_mut() {
-        text.0 = lines.join("\n");
+        set_text(&mut text, lines.join("\n"));
     }
     if let Ok(mut text) = log.single_mut() {
-        text.0 = feedback.log.iter().cloned().collect::<Vec<_>>().join("\n");
+        set_text(
+            &mut text,
+            feedback.log.iter().cloned().collect::<Vec<_>>().join("\n"),
+        );
     }
 }
 
@@ -978,16 +1119,19 @@ fn draw_overlay(
     let visual = settings.visual_time(&conductor);
     let input = settings.input_time(&conductor);
     let counting = run.encounter.in_count_in(input);
-    let shown = run.paused || counting;
+    let backdrop = if run.paused || counting {
+        palette::BACKGROUND.with_alpha(0.75)
+    } else if run.ending.is_some() {
+        // Light enough to watch the playhead finish the bar.
+        palette::BACKGROUND.with_alpha(0.35)
+    } else {
+        Color::NONE
+    };
     if let Ok(mut bg) = overlay.single_mut() {
-        bg.0 = if shown {
-            palette::BACKGROUND.with_alpha(0.75)
-        } else {
-            Color::NONE
-        };
+        bg.set_if_neq(BackgroundColor(backdrop));
     }
     if let Ok(mut text) = count.single_mut() {
-        text.0 = if run.paused {
+        let value = if run.paused {
             String::new()
         } else {
             run.encounter
@@ -995,15 +1139,27 @@ fn draw_overlay(
                 .map(|n| n.to_string())
                 .unwrap_or_default()
         };
+        set_text(&mut text, value);
     }
     if let Ok(mut text) = banner.single_mut() {
-        text.0 = if run.paused {
+        let value = if run.paused {
             "PAUSED - Esc to resume".to_string()
+        } else if let Some(ending) = run.ending {
+            ending_banner(ending.outcome)
         } else if counting {
             format!("Turn {} - get ready", run.combat().turn())
         } else {
             String::new()
         };
+        set_text(&mut text, value);
+    }
+}
+
+/// The banner while a room's last measure plays out (demo FR-005).
+fn ending_banner(outcome: Outcome) -> String {
+    match outcome {
+        Outcome::Cleared { gold } => format!("ROOM CLEARED  +{gold} gold"),
+        Outcome::Defeated => "DEFEATED".to_string(),
     }
 }
 
@@ -1057,6 +1213,50 @@ mod tests {
         assert_eq!(place_view(&c, 3, 1).card, None);
         assert_eq!(place_view(&c, 3, 1).title, "(empty)");
         assert_eq!(place_view(&c, 0, 1).title, "Stick Strike  x", "unmoved");
+    }
+
+    #[test]
+    fn the_playhead_crosses_each_slot_centre_at_its_time() {
+        let eighth = 0.375;
+        let x = |t| playhead_x(10.0, 13.0, eighth, t);
+        assert_eq!(x(10.0), Some(CELL_WIDTH / 2.0));
+        assert_eq!(
+            x(10.0 + 3.0 * eighth),
+            Some(CELL_WIDTH / 2.0 + 3.0 * CELL_PITCH)
+        );
+        assert_eq!(x(10.0 - eighth), None, "before the measure");
+        assert_eq!(x(13.01), None, "after it");
+    }
+
+    #[test]
+    fn the_approach_fill_is_full_exactly_on_time() {
+        assert_eq!(approach(5.0, 0.75, 4.0), 0.0, "more than a beat early");
+        assert_eq!(approach(5.0, 0.75, 4.625), 0.5);
+        assert_eq!(approach(5.0, 0.75, 5.0), 1.0);
+        assert_eq!(approach(5.0, 0.75, 5.2), 1.0);
+    }
+
+    #[test]
+    fn notes_show_the_key_that_plays_them() {
+        let mut c = combat();
+        assert_eq!(
+            cell_view(&c, 3).key,
+            Some(("F", palette::PARRY)),
+            "the Swoop"
+        );
+        c.place(0, 1).unwrap();
+        assert_eq!(cell_view(&c, 1).key, Some(("J", palette::GOLD)));
+        c.place(1, 6).unwrap();
+        assert_eq!(cell_view(&c, 7).key, None, "a rest");
+    }
+
+    #[test]
+    fn the_ending_banner_names_the_outcome() {
+        assert_eq!(
+            ending_banner(Outcome::Cleared { gold: 20 }),
+            "ROOM CLEARED  +20 gold"
+        );
+        assert_eq!(ending_banner(Outcome::Defeated), "DEFEATED");
     }
 
     #[test]

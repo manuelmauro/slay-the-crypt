@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slay the Crypt</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0e0d13;
+        color: #e6e0d6;
+        font-family: ui-monospace, Menlo, monospace;
+        overflow: hidden;
+      }
+      #game {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+      }
+      canvas {
+        display: block;
+        outline: none;
+      }
+      #loading {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game">
+      <canvas id="bevy" tabindex="0"></canvas>
+      <div id="loading">Loading Slay the Crypt…<br />Click the game, then press Enter.</div>
+    </div>
+    <!-- Browsers keep audio suspended until the first click or key press. -->
+    <script src="./restart-audio-context.js"></script>
+    <script type="module">
+      import init from "./slay-the-crypt.js";
+      const canvas = document.getElementById("bevy");
+      // Keys go to the game once the canvas has focus.
+      document.addEventListener("pointerdown", () => canvas.focus());
+      init().catch((error) => {
+        // Bevy hands control to the browser's event loop by throwing.
+        if (!String(error).includes("Using exceptions for control flow")) {
+          throw error;
+        }
+      });
+      const loading = document.getElementById("loading");
+      const hide = () => {
+        if (canvas.width > 0) {
+          loading.textContent = "Click the game, then press Enter.";
+          setTimeout(() => loading.remove(), 4000);
+        } else {
+          requestAnimationFrame(hide);
+        }
+      };
+      requestAnimationFrame(hide);
+    </script>
+  </body>
+</html>

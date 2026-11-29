@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Rhythm Deckbuilder Demo
-description: 'A playable vertical slice: the Drummer''s starter deck fighting through two rooms of The Basement at 90 BPM, with calibration, count-in, Groove, victory and defeat.'
+description: 'A playable vertical slice: the Drummer''s starter deck fighting through two rooms of The Basement at a chosen tempo, with calibration, count-in, Groove, victory and defeat.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -47,8 +47,10 @@ screen, a calibration screen and a victory or defeat screen, and nothing else.
 
 ## Requirements
 
-- **FR-001** Launching the game opens a title screen with three choices:
-  **Start**, **Calibrate** and **Quit**.
+- **FR-001** Launching the game opens a title screen with **Start**,
+  **Calibrate**, **Tempo** and **Quit**. Tempo shows the chosen tempo and
+  steps through 70, 80 and 90 BPM with Left and Right, or Enter
+  (`beat-and-timing` FR-001).
 - **FR-002** **Calibrate** opens the calibration screen (`beat-and-timing`
   FR-010, FR-011) and returns to the title screen when it is done.
 - **FR-003** **Start** begins a run. A run is room 1 and then room 2 of
@@ -57,13 +59,19 @@ screen, a calibration screen and a victory or defeat screen, and nothing else.
   full starter deck and shuffled (`combat` FR-005), block is 0, Groove is ×1,
   and the first turn's composing phase begins.
   HP is 30 at the start of room 1 and carries over unchanged into room 2.
-- **FR-005** When room 1 is cleared, room 2 starts at once, in its first
-  composing phase. The music keeps playing throughout.
-- **FR-006** When room 2 is cleared, the victory screen shows: turns taken in
+- **FR-005** When a room is cleared or the player is defeated, the rest of
+  that measure still plays: the playhead runs to the end of the bar, a banner
+  over the staff says **ROOM CLEARED** with the gold gained, or **DEFEATED**,
+  and the player's cards still on the staff are shown dimmed and have no
+  effect. Keys other than Escape do nothing until the measure ends. Then, after
+  room 1, room 2 begins in its first composing phase; after room 2, the victory
+  screen opens (FR-006); after a defeat, the defeat screen opens (FR-007). The
+  music keeps playing throughout.
+- **FR-006** When room 2 has been cleared (FR-005), the victory screen shows: turns taken in
   each room, HP remaining, total gold, and the number of Perfect, Good and Miss
   grades over the whole run. From there the player returns to the title screen.
-- **FR-007** When the player's HP reaches 0, the run ends immediately and the
-  defeat screen shows the same statistics as FR-006, counted up to that note.
+- **FR-007** When the player's HP reaches 0, the run ends: after the measure
+  (FR-005), the defeat screen shows the same statistics as FR-006, counted up to that note.
   It offers **Retry**, which starts a new run from room 1, and **Title**.
 - **FR-008** Pressing Escape during a room pauses it. The music and the clock
   stop, and nothing is judged while paused. Pausing while composing changes

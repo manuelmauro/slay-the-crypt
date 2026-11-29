@@ -42,8 +42,11 @@ latency.
 
 ### The beat
 
-- **FR-001** The demo song plays at **90 BPM in 4/4**, so beats are
-  666.67 ms apart. The song's data states the song time of its first beat.
+- **FR-001** The demo song is in 4/4 and plays at the chosen **tempo**: 70, 80
+  or 90 BPM, chosen on the title screen and kept for the session (`demo`
+  FR-001). The default is 80 BPM, so beats are 750 ms apart. The tempo never
+  changes during a room. The song's data states the song time of its first
+  beat.
 - **FR-002** A performance measure starts on a downbeat of the song. Slot *s*
   of the staff (`combat` FR-004) falls (*s* − 1) eighth notes after that
   downbeat, so the eight slots are 333.33 ms apart. The time of every slot
@@ -86,8 +89,8 @@ latency.
 - **FR-010** **Input offset.** Calibrated input time = song time at the press −
   input offset. The input offset is in milliseconds, ranges from −200 to +200,
   and defaults to 0.
-- **FR-011** **Input calibration screen.** A click plays on every beat at
-  90 BPM. After a one-measure count-in, the player presses Space on the next
+- **FR-011** **Input calibration screen.** A click plays on every beat at the
+  chosen tempo. After a one-measure count-in, the player presses Space on the next
   eight beats. The proposed offset is the median of (press time − beat time)
   over those eight presses. Presses more than 300 ms from any beat are left
   out, and if fewer than six remain, the screen asks the player to try again.
@@ -100,11 +103,19 @@ latency.
   composing too. The downbeat pulse is visibly distinct from the others.
 - **FR-014** When a note is judged, its grade (Perfect, Good or Miss) appears
   on that note on the staff for at least 300 ms.
+- **FR-015** **Timing cues.** During a performance, all drawn at visual time
+  (FR-012):
+  - a **playhead** line sweeps continuously across the staff at the song's
+    speed, crossing each slot's centre at that slot's time;
+  - each note still to be judged **fills** from the bottom over the beat
+    before its time, and is exactly full at its time;
+  - each note shows the key that plays it, **J** or **F**, in its owner's
+    colour. A note that cannot be parried shows no key.
 
 ## Non-Goals
 
-- tempo changes, swing, notes shorter than an eighth, and time signatures
-  other than 4/4;
+- tempo changes during a room, swing, notes shorter than an eighth, and time
+  signatures other than 4/4;
 - automatic latency detection, and per-device calibration profiles;
 - keeping calibration between sessions.
 
@@ -119,6 +130,6 @@ latency.
 
 ## Open Questions
 
-- Eighth notes at 90 BPM are 333 ms apart, so two windows of ±100 ms never
-  overlap. Faster songs or shorter notes would need a rule for overlapping
+- Eighth notes are at least 333 ms apart at the fastest tempo, 90 BPM, so two
+  windows of ±100 ms never overlap. Faster songs or shorter notes would need a rule for overlapping
   windows.

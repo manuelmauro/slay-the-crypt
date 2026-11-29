@@ -10,5 +10,5 @@ okf_version: "0.2"
 * [Basement Enemies](basement-enemies.md) - The Bat, Skeleton and Green Slime: their HP, the notes each writes on the staff every turn, and how each reacts to the player's composition.
 * [Beat and Timing](beat-and-timing.md) - The music sets the beat; during a performance every note on the staff is judged Perfect, Good or Miss against calibrated timing windows.
 * [Combat Rules](combat.md) - Turn-based card combat in two phases: compose a measure by placing cards on a one-lane staff around the enemies' notes, then perform it in time. Failed cards, the finisher, parries, block and evade, Groove, victory and defeat.
-* [Rhythm Deckbuilder Demo](demo.md) - A playable vertical slice: the Drummer's starter deck fighting through two rooms of The Basement at 90 BPM, with calibration, count-in, Groove, victory and defeat.
+* [Rhythm Deckbuilder Demo](demo.md) - A playable vertical slice: the Drummer's starter deck fighting through two rooms of The Basement at a chosen tempo, with calibration, count-in, Groove, victory and defeat.
 * [Drummer Starter Deck](drummer-starter-deck.md) - The ten-card starter deck the Drummer composes with in the demo, with each card's length on the staff, its note pattern, its placement rule, its effect and its Perfect bonus.
