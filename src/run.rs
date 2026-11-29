@@ -1,4 +1,5 @@
-//! A run: room 1 then room 2, with pause, victory and defeat (demo FR-003..FR-008).
+//! A run: room 1 then room 2, each fought turn by turn, composing then
+//! performing, with pause, victory and defeat (demo FR-003..FR-008).
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -7,9 +8,9 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use crypt_core::card::starter_deck;
-use crypt_core::combat::{Action, BeatInput, Combat, Grade, Outcome, Side};
+use crypt_core::combat::{Combat, Grade, Judgement, NoteKey, Outcome, PlaceError, SLOTS, Side};
 use crypt_core::content::{BEAT_SECONDS, PLAYER_MAX_HP, Room, run_rooms};
-use crypt_core::encounter::{Encounter, Key, Step};
+use crypt_core::encounter::{Encounter, Step};
 
 use crate::conductor::{Conductor, ConductorSet, Music, Settings, set_music_paused};
 
@@ -37,17 +38,11 @@ pub struct Grades {
 }
 
 impl Grades {
-    fn count(&mut self, input: BeatInput) {
-        match input {
-            BeatInput::Act {
-                grade: Grade::Perfect,
-                ..
-            } => self.perfect += 1,
-            BeatInput::Act {
-                grade: Grade::Good, ..
-            } => self.good += 1,
-            BeatInput::Miss => self.miss += 1,
-            BeatInput::Hold => {}
+    fn count(&mut self, judgement: Judgement) {
+        match judgement {
+            Judgement::Hit(Grade::Perfect) => self.perfect += 1,
+            Judgement::Hit(Grade::Good) => self.good += 1,
+            Judgement::Miss => self.miss += 1,
         }
     }
 }
@@ -58,26 +53,32 @@ pub struct RunState {
     pub room: usize,
     pub encounter: Encounter,
     pub gold: u32,
-    /// Beats taken in each finished room.
-    pub room_beats: Vec<u32>,
+    /// Turns taken in each finished room.
+    pub room_turns: Vec<u32>,
     pub grades: Grades,
     pub result: Option<RunResult>,
     pub paused: bool,
+    /// The slot the composing cursor is on, 1 to 8.
+    pub cursor: u8,
+    /// Why the last placement was refused, for the screen.
+    pub notice: Option<&'static str>,
 }
 
 impl RunState {
-    pub fn new(seed: u64, now: f64) -> Self {
+    pub fn new(seed: u64) -> Self {
         let rooms = run_rooms();
-        let encounter = start_room(&rooms[0], PLAYER_MAX_HP, seed, now);
+        let encounter = start_room(&rooms[0], PLAYER_MAX_HP, seed);
         RunState {
             rooms,
             room: 0,
             encounter,
             gold: 0,
-            room_beats: Vec::new(),
+            room_turns: Vec::new(),
             grades: Grades::default(),
             result: None,
             paused: false,
+            cursor: 1,
+            notice: None,
         }
     }
 
@@ -100,9 +101,8 @@ impl RunState {
 }
 
 /// demo FR-004: a fresh, shuffled deck each room; Groove and block start over.
-fn start_room(room: &Room, hp: u32, seed: u64, now: f64) -> Encounter {
-    let combat = Combat::new(room, starter_deck(), hp, seed);
-    Encounter::start(combat, BEAT_SECONDS, now)
+fn start_room(room: &Room, hp: u32, seed: u64) -> Encounter {
+    Encounter::start(Combat::new(room, starter_deck(), hp, seed), BEAT_SECONDS)
 }
 
 fn seed() -> u64 {
@@ -119,7 +119,7 @@ pub struct RoomStep {
     pub step: Step,
 }
 
-/// A room was cleared (combat FR-013).
+/// A room was cleared (combat FR-020).
 #[derive(Message, Clone, Copy, Debug)]
 pub struct RoomCleared {
     pub room: usize,
@@ -143,62 +143,111 @@ impl Plugin for RunPlugin {
     }
 }
 
-fn begin_run(mut commands: Commands, mut conductor: ResMut<Conductor>) {
+fn begin_run(
+    mut commands: Commands,
+    mut conductor: ResMut<Conductor>,
+    mut keys: ResMut<Messages<KeyboardInput>>,
+) {
+    // The key that started the run (Enter on a menu) must not reach the room.
+    keys.clear();
     conductor.reset(crate::audio::song_seconds());
-    commands.insert_resource(RunState::new(seed(), conductor.song_time()));
+    commands.insert_resource(RunState::new(seed()));
 }
 
-fn side(code: KeyCode) -> Option<Side> {
+/// What a key does while composing (combat FR-007..FR-009).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ComposeKey {
+    /// Place the card in this hand slot at the cursor.
+    Place(usize),
+    Cursor(Side),
+    /// Move the target of the card under the cursor.
+    Target(Side),
+    Remove,
+    Perform,
+}
+
+fn compose_key(code: KeyCode) -> Option<ComposeKey> {
+    let place = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+    ];
+    if let Some(i) = place.iter().position(|&k| k == code) {
+        return Some(ComposeKey::Place(i));
+    }
+    Some(match code {
+        KeyCode::ArrowLeft => ComposeKey::Cursor(Side::Left),
+        KeyCode::ArrowRight => ComposeKey::Cursor(Side::Right),
+        KeyCode::ArrowUp => ComposeKey::Target(Side::Left),
+        KeyCode::ArrowDown => ComposeKey::Target(Side::Right),
+        KeyCode::Backspace | KeyCode::Delete => ComposeKey::Remove,
+        KeyCode::Enter | KeyCode::NumpadEnter => ComposeKey::Perform,
+        _ => return None,
+    })
+}
+
+/// The judged keys of a performance (beat-and-timing FR-005).
+fn perform_key(code: KeyCode) -> Option<NoteKey> {
     match code {
-        KeyCode::ArrowLeft => Some(Side::Left),
-        KeyCode::ArrowRight => Some(Side::Right),
+        KeyCode::KeyJ => Some(NoteKey::Hit),
+        KeyCode::KeyF => Some(NoteKey::Parry),
         _ => None,
     }
 }
 
-const SLOT_KEYS: [KeyCode; 4] = [
-    KeyCode::Digit1,
-    KeyCode::Digit2,
-    KeyCode::Digit3,
-    KeyCode::Digit4,
-];
-
-fn slot(code: KeyCode) -> Option<usize> {
-    match code {
-        KeyCode::Digit1 | KeyCode::Numpad1 => Some(0),
-        KeyCode::Digit2 | KeyCode::Numpad2 => Some(1),
-        KeyCode::Digit3 | KeyCode::Numpad3 => Some(2),
-        KeyCode::Digit4 | KeyCode::Numpad4 => Some(3),
-        _ => None,
+pub fn refusal(error: PlaceError) -> &'static str {
+    match error {
+        PlaceError::NotComposing => "Not composing now",
+        PlaceError::NoSuchCard => "No card in that slot",
+        PlaceError::OffStaff => "Too long to fit there",
+        PlaceError::Overlaps => "Overlaps a placed card",
+        PlaceError::OnEnemyNote => "A note would land on an enemy note",
+        PlaceError::NotOnABeat => "Kick Drum must start on a beat",
     }
 }
 
-/// Maps a key message to an encounter key. Key repeats are never inputs
-/// (judge-input-at-frame-time).
-fn map_key(message: &KeyboardInput) -> Option<Key> {
-    if message.repeat {
-        return None;
-    }
-    match message.state {
-        ButtonState::Pressed => {
-            if let Some(s) = slot(message.key_code) {
-                Some(Key::Press(Action::Slot(s)))
-            } else if let Some(side) = side(message.key_code) {
-                Some(Key::Target(side))
-            } else if message.key_code == KeyCode::Space {
-                Some(Key::Press(Action::Space))
-            } else {
-                None
+fn compose(run: &mut RunState, key: ComposeKey, now: f64) {
+    let cursor = run.cursor;
+    let Some(combat) = run.encounter.composing() else {
+        return;
+    };
+    let mut notice = None;
+    let mut move_to = cursor;
+    match key {
+        ComposeKey::Place(i) => match combat.place(i, cursor) {
+            Ok(p) => {
+                let card = combat.placements()[p].card;
+                move_to = (cursor + card.length()).min(SLOTS);
+            }
+            Err(e) => notice = Some(refusal(e)),
+        },
+        ComposeKey::Cursor(Side::Left) => move_to = cursor.saturating_sub(1).max(1),
+        ComposeKey::Cursor(Side::Right) => move_to = (cursor + 1).min(SLOTS),
+        ComposeKey::Target(side) => {
+            if let Some(p) = combat.placement_at(cursor) {
+                combat.retarget(p, side);
             }
         }
-        ButtonState::Released => slot(message.key_code).map(Key::Release),
+        ComposeKey::Remove => {
+            if let Some(p) = combat.placement_at(cursor) {
+                move_to = combat.placements()[p].start;
+                combat.unplace(p);
+            }
+        }
+        ComposeKey::Perform => {
+            run.encounter.perform(now);
+            move_to = 1;
+        }
     }
+    run.cursor = move_to;
+    run.notice = notice;
 }
 
 #[allow(clippy::too_many_arguments)]
 fn play_room(
     mut messages: MessageReader<KeyboardInput>,
-    held: Res<ButtonInput<KeyCode>>,
     mut run: ResMut<RunState>,
     mut conductor: ResMut<Conductor>,
     settings: Res<Settings>,
@@ -207,38 +256,46 @@ fn play_room(
     mut cleared_out: MessageWriter<RoomCleared>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
+    let now = settings.input_time(&conductor);
     let mut keys = Vec::new();
     for message in messages.read() {
-        if message.key_code == KeyCode::Escape && message.state == ButtonState::Pressed {
+        // Key repeats are never inputs (judge-input-at-frame-time).
+        if message.repeat || message.state != ButtonState::Pressed {
+            continue;
+        }
+        if message.key_code == KeyCode::Escape {
             // demo FR-008: pause, or resume with a count-in.
             run.paused = !run.paused;
             conductor.set_paused(run.paused);
             set_music_paused(&sinks, run.paused);
             keys.clear();
             if !run.paused {
-                let now = conductor.song_time();
-                let steps = run.encounter.resume(now, |s| {
-                    held.pressed(SLOT_KEYS[s]) || held.pressed(numpad(s))
-                });
-                emit(&run, steps, &mut steps_out);
+                let resumed = conductor.song_time();
+                run.encounter.resume(resumed);
             }
             continue;
         }
         if run.paused {
             continue;
         }
-        keys.extend(map_key(message));
+        if run.encounter.is_performing() {
+            keys.extend(perform_key(message.key_code));
+        } else if let Some(key) = compose_key(message.key_code) {
+            compose(&mut run, key, now);
+        }
     }
     if run.paused {
         return;
     }
 
-    let now = settings.input_time(&conductor);
     let room = run.room;
     let steps = run.encounter.update(now, &keys);
     for step in &steps {
-        if let Step::Beat { input, .. } = step {
-            run.grades.count(*input);
+        if let Step::Note {
+            judgement: Some(j), ..
+        } = step
+        {
+            run.grades.count(*j);
         }
     }
     for step in steps {
@@ -248,45 +305,27 @@ fn play_room(
     match run.combat().outcome() {
         None => {}
         Some(Outcome::Cleared { gold }) => {
-            let beats = run.combat().beat();
+            let turns = run.combat().turn();
             let hp = run.hp();
             run.gold += gold;
-            run.room_beats.push(beats);
+            run.room_turns.push(turns);
             cleared_out.write(RoomCleared { room, gold });
             if run.room + 1 < run.rooms.len() {
-                // demo FR-005: the next room counts in on the music.
+                // demo FR-005: the next room starts composing at once.
                 run.room += 1;
-                let encounter = start_room(run.current_room(), hp, seed(), conductor.song_time());
-                run.encounter = encounter;
+                run.encounter = start_room(run.current_room(), hp, seed());
+                run.cursor = 1;
             } else {
                 run.result = Some(RunResult::Victory);
                 next_state.set(AppState::Results);
             }
         }
         Some(Outcome::Defeated) => {
-            let beats = run.combat().beat();
-            run.room_beats.push(beats);
+            let turns = run.combat().turn();
+            run.room_turns.push(turns);
             run.result = Some(RunResult::Defeat);
             next_state.set(AppState::Results);
         }
-    }
-}
-
-fn numpad(slot: usize) -> KeyCode {
-    [
-        KeyCode::Numpad1,
-        KeyCode::Numpad2,
-        KeyCode::Numpad3,
-        KeyCode::Numpad4,
-    ][slot]
-}
-
-fn emit(run: &RunState, steps: Vec<Step>, out: &mut MessageWriter<RoomStep>) {
-    for step in steps {
-        out.write(RoomStep {
-            room: run.room,
-            step,
-        });
     }
 }
 
@@ -296,6 +335,7 @@ mod tests {
     use crate::conductor::ConductorPlugin;
     use bevy::input::InputPlugin;
     use bevy::state::app::StatesPlugin;
+    use crypt_core::combat::Phase;
 
     fn app() -> App {
         let mut app = App::new();
@@ -309,15 +349,16 @@ mod tests {
         app
     }
 
-    fn press(app: &mut App, key_code: KeyCode, state: ButtonState) {
+    fn press(app: &mut App, key_code: KeyCode) {
         app.world_mut().write_message(KeyboardInput {
             key_code,
             logical_key: bevy::input::keyboard::Key::Space,
-            state,
+            state: ButtonState::Pressed,
             text: None,
             repeat: false,
             window: Entity::PLACEHOLDER,
         });
+        app.update();
     }
 
     fn at(app: &mut App, t: f64) {
@@ -326,87 +367,149 @@ mod tests {
             .set_manual_time(t);
     }
 
+    const DIGITS: [KeyCode; 5] = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+    ];
+
+    fn run(app: &App) -> &RunState {
+        app.world().resource::<RunState>()
+    }
+
+    /// Places the first Stick Strike in hand on slot 1 and starts performing.
+    /// Room 1's enemy notes are on slots 3 and 5, so slot 1 is always free.
+    fn strike_on_one(app: &mut App) -> bool {
+        let Some(i) = run(app)
+            .combat()
+            .hand()
+            .iter()
+            .position(|&c| c == crypt_core::card::Card::StickStrike)
+        else {
+            return false;
+        };
+        press(app, DIGITS[i]);
+        press(app, KeyCode::Enter);
+        true
+    }
+
     #[test]
-    fn a_key_press_on_the_beat_resolves_it_through_the_app() {
-        let mut app = app();
-        let t1 = app.world().resource::<RunState>().encounter.beat_time(1);
-        at(&mut app, t1 + 0.01);
-        press(&mut app, KeyCode::Space, ButtonState::Pressed);
+    fn the_enter_that_starts_the_run_does_not_play_the_first_measure() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, InputPlugin, StatesPlugin))
+            .insert_resource(Conductor::manual())
+            .add_plugins((ConductorPlugin, RunPlugin));
         app.update();
-        let run = app.world().resource::<RunState>();
-        assert_eq!(run.encounter.next_beat(), 2);
-        assert_eq!(run.grades.perfect, 1);
-        assert_eq!(run.combat().beat(), 1);
+        // The title screen's Enter, still in flight as the state changes.
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::Enter,
+            logical_key: bevy::input::keyboard::Key::Enter,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Run);
+        app.update();
+        app.update();
+        app.update();
+        assert_eq!(run(&app).combat().phase(), Phase::Composing);
+    }
+
+    #[test]
+    fn digits_place_cards_at_the_cursor_and_arrows_move_it() {
+        let mut app = app();
+        press(&mut app, KeyCode::ArrowRight);
+        assert_eq!(run(&app).cursor, 2);
+        press(&mut app, KeyCode::ArrowLeft);
+        press(&mut app, KeyCode::ArrowLeft);
+        assert_eq!(run(&app).cursor, 1);
+        // The hand is shuffled: press the key of a card that fits on slot 1.
+        let fits = (0..5)
+            .find(|&i| run(&app).combat().check_place(i, 1).is_ok())
+            .expect("Stick Strike, Guard Roll, Kick Drum or Drum Fill");
+        press(&mut app, DIGITS[fits]);
+        let placed = run(&app).combat().placements().len();
+        let hand = run(&app).combat().hand().len();
+        assert_eq!((placed, hand), (1, 4));
+        assert!(run(&app).cursor > 1, "past the card");
+        press(&mut app, KeyCode::ArrowLeft);
+        while run(&app).combat().placement_at(run(&app).cursor).is_none() {
+            press(&mut app, KeyCode::ArrowLeft);
+        }
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(run(&app).combat().placements().len(), 0);
+        assert_eq!(run(&app).combat().hand().len(), 5);
+    }
+
+    #[test]
+    fn a_refused_placement_says_why() {
+        let mut app = app();
+        // Slot 3 holds the Bat's Swoop.
+        press(&mut app, KeyCode::ArrowRight);
+        press(&mut app, KeyCode::ArrowRight);
+        press(&mut app, KeyCode::Digit1);
+        assert!(run(&app).notice.is_some());
+        assert!(run(&app).combat().placements().is_empty());
+    }
+
+    #[test]
+    fn enter_performs_and_j_on_time_plays_the_note() {
+        let mut app = app();
+        if !strike_on_one(&mut app) {
+            return; // the shuffle dealt no Stick Strike
+        }
+        assert_eq!(run(&app).combat().phase(), Phase::Performing);
+        let t1 = run(&app).encounter.slot_time(1);
+        at(&mut app, t1 + 0.01);
+        press(&mut app, KeyCode::KeyJ);
+        assert_eq!(run(&app).grades.perfect, 1);
     }
 
     #[test]
     fn the_input_offset_shifts_judging() {
         let mut app = app();
-        app.world_mut().resource_mut::<Settings>().input_offset = 0.06;
-        let t1 = app.world().resource::<RunState>().encounter.beat_time(1);
-        // 70 ms late in song time is 10 ms late once calibrated.
-        at(&mut app, t1 + 0.07);
-        press(&mut app, KeyCode::Space, ButtonState::Pressed);
-        app.update();
-        assert_eq!(app.world().resource::<RunState>().grades.perfect, 1);
-    }
-
-    #[test]
-    fn pausing_stops_beats_from_resolving() {
-        let mut app = app();
-        let t1 = app.world().resource::<RunState>().encounter.beat_time(1);
-        press(&mut app, KeyCode::Escape, ButtonState::Pressed);
-        app.update();
-        at(&mut app, t1 + 5.0);
-        app.update();
-        let run = app.world().resource::<RunState>();
-        assert!(run.paused);
-        assert_eq!(run.encounter.next_beat(), 1);
-        assert_eq!(run.grades.miss, 0);
-    }
-
-    #[test]
-    fn arrow_keys_move_the_target() {
-        let mut app = app();
-        press(&mut app, KeyCode::ArrowRight, ButtonState::Pressed);
-        app.update();
-        let combat = app.world().resource::<RunState>().combat();
-        assert_eq!(combat.target(), Some(combat.enemies()[1].id));
-    }
-
-    #[test]
-    fn a_digit_on_the_beat_plays_that_slot() {
-        let mut app = app();
-        let t1 = app.world().resource::<RunState>().encounter.beat_time(1);
-        let card = app.world().resource::<RunState>().combat().hand()[2];
-        at(&mut app, t1);
-        press(&mut app, KeyCode::Digit3, ButtonState::Pressed);
-        app.update();
-        let combat = app.world().resource::<RunState>().combat();
-        assert_eq!(combat.beat(), 1);
-        // The card left the hand unless it began a charge.
-        if card != Some(crypt_core::card::Card::SnareRoll) {
-            assert_eq!(combat.discard_pile(), 1);
-        } else {
-            assert!(combat.charge().is_some());
+        if !strike_on_one(&mut app) {
+            return;
         }
+        app.world_mut().resource_mut::<Settings>().input_offset = 0.06;
+        let t1 = run(&app).encounter.slot_time(1);
+        at(&mut app, t1 + 0.07);
+        press(&mut app, KeyCode::KeyJ);
+        assert_eq!(run(&app).grades.perfect, 1);
     }
 
     #[test]
-    fn missing_every_beat_until_defeat_ends_the_run() {
+    fn pausing_stops_notes_from_being_judged() {
         let mut app = app();
-        // Long enough for the enemies to win against a player who does nothing.
-        for beat in 1..400 {
-            let t = app.world().resource::<RunState>().encounter.beat_time(beat);
-            at(&mut app, t + 0.2);
-            app.update();
-            if app.world().resource::<RunState>().result.is_some() {
+        press(&mut app, KeyCode::Enter);
+        let t3 = run(&app).encounter.slot_time(3);
+        press(&mut app, KeyCode::Escape);
+        at(&mut app, t3 + 5.0);
+        app.update();
+        assert!(run(&app).paused);
+        assert_eq!(run(&app).grades.miss, 0);
+    }
+
+    #[test]
+    fn performing_nothing_until_defeat_ends_the_run() {
+        let mut app = app();
+        let mut t = 0.0;
+        for _ in 0..200 {
+            if run(&app).result.is_some() {
                 break;
             }
+            press(&mut app, KeyCode::Enter);
+            t = run(&app).encounter.measure_end().max(t) + 0.01;
+            at(&mut app, t);
+            app.update();
         }
-        let run = app.world().resource::<RunState>();
-        assert_eq!(run.result, Some(RunResult::Defeat));
-        assert_eq!(run.hp(), 0);
+        assert_eq!(run(&app).result, Some(RunResult::Defeat));
+        assert_eq!(run(&app).hp(), 0);
         app.update();
         assert_eq!(
             *app.world().resource::<State<AppState>>().get(),

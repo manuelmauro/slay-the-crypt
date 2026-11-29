@@ -1,31 +1,22 @@
-//! A room played against the beat: count-in, judging, and resolving each
-//! beat exactly once (beat-and-timing FR-002..FR-009, combat FR-014).
+//! A room played against the music: composing while the song loops, then a
+//! count-in and a performed measure in which every note is judged exactly
+//! once (beat-and-timing FR-002..FR-009, combat FR-003, FR-010).
 
-use crate::combat::{Action, BeatInput, Combat, CombatEvent, Side};
+use crate::combat::{Combat, CombatEvent, Judgement, NoteKey, NoteState, Phase};
 use crate::content::BEATS_PER_MEASURE;
 use crate::timing::{self, EPSILON, WINDOW};
-
-/// A key event, already mapped from the keyboard.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    /// Left or Right, choosing the target (combat FR-005).
-    Target(Side),
-    /// A slot key or Space going down (beat-and-timing FR-005).
-    Press(Action),
-    /// A slot key coming up, 0-based.
-    Release(usize),
-}
 
 /// Something that happened while updating the room.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
-    Beat {
-        beat: u32,
-        input: BeatInput,
+    /// A note was judged; `None` for an unparryable note that just landed.
+    Note {
+        slot: u8,
+        judgement: Option<Judgement>,
         events: Vec<CombatEvent>,
     },
-    /// A charge lost between beats (combat FR-014).
-    Between { events: Vec<CombatEvent> },
+    /// The measure ended and the next turn's composing began (combat FR-014).
+    MeasureEnd { events: Vec<CombatEvent> },
 }
 
 /// A room in progress, scheduled on the song's beat grid. Song beat `g`
@@ -34,200 +25,180 @@ pub enum Step {
 pub struct Encounter {
     combat: Combat,
     beat_seconds: f64,
-    /// Room beat `n` is song beat `offset + n`. Always 3 modulo 4, so room
-    /// downbeats are song downbeats.
-    offset: i64,
-    /// The next room beat to resolve.
-    next: u32,
-    /// Song time at which the current count-in ends: action inputs before it
-    /// are ignored (beat-and-timing FR-003).
+    /// The song beat on which slot 1 of the performed measure falls; always a
+    /// downbeat.
+    measure: i64,
+    /// Song time before which presses are ignored (beat-and-timing FR-003).
     count_in_end: f64,
 }
 
 impl Encounter {
-    /// Starts a room at song time `now`. Its count-in is the first whole
-    /// measure of the song that starts at or after `now` (demo FR-005).
-    pub fn start(combat: Combat, beat_seconds: f64, now: f64) -> Self {
-        let first = (now / beat_seconds - EPSILON).ceil() as i64;
-        let measure = i64::from(BEATS_PER_MEASURE);
-        let count_in = first.div_euclid(measure) * measure
-            + if first.rem_euclid(measure) == 0 {
-                0
-            } else {
-                measure
-            };
-        let mut encounter = Encounter {
+    /// Starts a room in its first composing phase (demo FR-004).
+    pub fn start(combat: Combat, beat_seconds: f64) -> Self {
+        Encounter {
             combat,
             beat_seconds,
-            offset: count_in + measure - 1,
-            next: 1,
+            measure: 0,
             count_in_end: 0.0,
-        };
-        encounter.count_in_end = encounter.beat_time(1) - WINDOW;
-        encounter
+        }
     }
 
     pub fn combat(&self) -> &Combat {
         &self.combat
     }
 
-    /// The next room beat to resolve.
-    pub fn next_beat(&self) -> u32 {
-        self.next
+    /// The fight, while it can be composed (combat FR-007..FR-009).
+    pub fn composing(&mut self) -> Option<&mut Combat> {
+        (self.combat.phase() == Phase::Composing && self.combat.outcome().is_none())
+            .then_some(&mut self.combat)
     }
 
-    /// Song time of room beat `n`.
-    pub fn beat_time(&self, n: u32) -> f64 {
-        self.song_beat_time(self.offset + i64::from(n))
+    pub fn is_performing(&self) -> bool {
+        self.combat.phase() == Phase::Performing && self.combat.outcome().is_none()
     }
 
-    fn song_beat_time(&self, g: i64) -> f64 {
-        g as f64 * self.beat_seconds
+    /// Ends composing at song time `now`: the count-in starts on the song's
+    /// next downbeat, and the measure follows it (beat-and-timing FR-003).
+    pub fn perform(&mut self, now: f64) {
+        if self.composing().is_none() {
+            return;
+        }
+        self.combat.perform();
+        let first = (now / self.beat_seconds - EPSILON).ceil() as i64;
+        let m = i64::from(BEATS_PER_MEASURE);
+        let downbeat = (first + m - 1).div_euclid(m) * m;
+        self.measure = downbeat + m;
+        self.set_count_in_end();
     }
 
-    /// The first song beat of the count-in before the next room beat.
-    fn count_in_start(&self) -> i64 {
-        self.offset + i64::from(self.next) - i64::from(BEATS_PER_MEASURE)
+    /// Song time of `slot` in the performed measure (beat-and-timing FR-002).
+    pub fn slot_time(&self, slot: u8) -> f64 {
+        (self.measure as f64 + f64::from(slot - 1) / 2.0) * self.beat_seconds
     }
 
-    /// Whether `now` is during, or waiting for, a count-in: from the room's
-    /// start or a resume until the window of the beat after the count-in
-    /// opens. Action inputs are ignored then (beat-and-timing FR-003).
+    /// Song time at which the performed measure ends.
+    pub fn measure_end(&self) -> f64 {
+        (self.measure + i64::from(BEATS_PER_MEASURE)) as f64 * self.beat_seconds
+    }
+
+    /// Whether `now` is in a count-in: presses are ignored until the first
+    /// note still to be judged opens its window (beat-and-timing FR-003).
     pub fn in_count_in(&self, now: f64) -> bool {
-        now < self.count_in_end - EPSILON
+        self.is_performing() && now < self.count_in_end - EPSILON
     }
 
-    /// The count shown at `now`: 4, 3, 2, 1 on the count-in's beats
-    /// (beat-and-timing FR-003), or `None` outside it.
+    /// The count shown at `now`: 4, 3, 2, 1 on the count-in's beats, or `None`.
     pub fn count_in_number(&self, now: f64) -> Option<u8> {
         if !self.in_count_in(now) {
             return None;
         }
-        let start = self.count_in_start();
         let beat = (now / self.beat_seconds + EPSILON).floor() as i64;
-        let k = beat - start;
+        let k = beat - (self.measure - i64::from(BEATS_PER_MEASURE));
         (0..i64::from(BEATS_PER_MEASURE))
             .contains(&k)
             .then(|| (i64::from(BEATS_PER_MEASURE) - k) as u8)
     }
 
-    /// Handles everything up to song time `now`: beats whose windows have
-    /// closed, then the keys received this frame, all at `now`
-    /// (judge-input-at-frame-time).
-    pub fn update(&mut self, now: f64, keys: &[Key]) -> Vec<Step> {
+    /// Handles everything up to song time `now`: notes whose time has come,
+    /// then the keys pressed this frame, all at `now`, then the end of the
+    /// measure (judge-input-at-frame-time).
+    pub fn update(&mut self, now: f64, keys: &[NoteKey]) -> Vec<Step> {
         let mut steps = Vec::new();
+        if !self.is_performing() {
+            return steps;
+        }
         self.resolve_due(now, &mut steps);
         for &key in keys {
-            if self.combat.outcome().is_some() {
+            if !self.is_performing() {
                 break;
             }
-            match key {
-                Key::Target(side) => self.combat.retarget(side),
-                Key::Press(action) => {
-                    if self.combat.charge().is_none() && !self.in_count_in(now) {
-                        self.press(now, action, &mut steps);
-                    }
-                }
-                Key::Release(slot) => {
-                    if self.combat.charge().is_some_and(|c| c.slot == slot) {
-                        self.release(now, &mut steps);
-                    }
-                }
+            if !self.in_count_in(now) {
+                self.press(now, key, &mut steps);
             }
         }
-        steps
-    }
-
-    /// Resumes after a pause at song time `now` (demo FR-008). The next beat
-    /// moves by whole measures until a full count-in fits before it.
-    /// A charge survives only if its key is still held.
-    pub fn resume(&mut self, now: f64, held: impl Fn(usize) -> bool) -> Vec<Step> {
-        let mut steps = Vec::new();
-        if self.combat.charge().is_some_and(|c| !held(c.slot)) {
-            steps.push(Step::Between {
-                events: self.combat.abandon_charge(),
+        if self.is_performing()
+            && !self.combat.has_pending_notes()
+            && now >= self.measure_end() - EPSILON
+        {
+            steps.push(Step::MeasureEnd {
+                events: self.combat.finish_turn(),
             });
         }
-        while self.song_beat_time(self.count_in_start()) < now - EPSILON {
-            self.offset += i64::from(BEATS_PER_MEASURE);
-        }
-        self.count_in_end = self.beat_time(self.next) - WINDOW;
         steps
     }
 
-    /// Resolves beats whose time has come without an input: the middle beat
-    /// of a charge, and beats whose window has closed (beat-and-timing FR-009).
+    /// Resumes after a pause at song time `now` (demo FR-008). The rest of
+    /// the measure moves by whole measures until a full count-in fits.
+    pub fn resume(&mut self, now: f64) {
+        if !self.is_performing() {
+            return;
+        }
+        let m = i64::from(BEATS_PER_MEASURE);
+        while ((self.measure - m) as f64 * self.beat_seconds) < now - EPSILON {
+            self.measure += m;
+        }
+        self.set_count_in_end();
+    }
+
+    fn set_count_in_end(&mut self) {
+        let first = self
+            .next_pending()
+            .map_or(1, |i| self.combat.notes()[i].slot);
+        self.count_in_end = self.slot_time(first) - WINDOW;
+    }
+
+    /// The pending note that comes first.
+    fn next_pending(&self) -> Option<usize> {
+        let notes = self.combat.notes();
+        (0..notes.len())
+            .filter(|&i| notes[i].is_pending())
+            .min_by_key(|&i| notes[i].slot)
+    }
+
+    /// Lands unparryable notes on time, and misses notes whose window has
+    /// closed (beat-and-timing FR-009).
     fn resolve_due(&mut self, now: f64, steps: &mut Vec<Step>) {
-        while self.combat.outcome().is_none() {
-            let t = self.beat_time(self.next);
-            let holding = self
-                .combat
-                .charge()
-                .is_some_and(|c| self.next == c.start + 1);
-            if holding && now >= t {
-                self.resolve(BeatInput::Hold, steps);
-            } else if now > t + WINDOW + EPSILON {
-                self.resolve(BeatInput::Miss, steps);
-            } else {
+        while self.is_performing() {
+            let Some(i) = self.next_pending() else {
                 break;
-            }
+            };
+            let note = self.combat.notes()[i];
+            let t = self.slot_time(note.slot);
+            let judgement = match note.key() {
+                None if now >= t - EPSILON => None,
+                Some(_) if now > t + WINDOW + EPSILON => Some(Judgement::Miss),
+                _ => break,
+            };
+            let events = self.combat.judge(i, judgement.unwrap_or(Judgement::Miss));
+            steps.push(Step::Note {
+                slot: note.slot,
+                judgement,
+                events,
+            });
         }
     }
 
-    /// beat-and-timing FR-006..FR-008.
-    fn press(&mut self, now: f64, action: Action, steps: &mut Vec<Step>) {
-        let t = self.beat_time(self.next);
-        if let Some(grade) = timing::grade(now - t) {
-            self.resolve(BeatInput::Act { action, grade }, steps);
-        } else if self.nearest_is_next(now) {
-            self.resolve(BeatInput::Miss, steps);
-        }
-    }
-
-    /// combat FR-014: a release on the third beat's window plays the card;
-    /// any other release loses it, and the beat it falls on is a Miss.
-    fn release(&mut self, now: f64, steps: &mut Vec<Step>) {
-        let Some(charge) = self.combat.charge() else {
+    /// beat-and-timing FR-006..FR-008: a press is matched to the nearest note
+    /// its key plays.
+    fn press(&mut self, now: f64, key: NoteKey, steps: &mut Vec<Step>) {
+        let notes = self.combat.notes();
+        let nearest = (0..notes.len())
+            .filter(|&i| notes[i].key() == Some(key) && notes[i].state != NoteState::Removed)
+            .min_by(|&a, &b| {
+                let da = (self.slot_time(notes[a].slot) - now).abs();
+                let db = (self.slot_time(notes[b].slot) - now).abs();
+                da.total_cmp(&db)
+            });
+        let Some(i) = nearest.filter(|&i| notes[i].is_pending()) else {
             return;
         };
-        let t = self.beat_time(self.next);
-        if self.next == charge.start + 2
-            && let Some(grade) = timing::grade(now - t)
-        {
-            self.resolve(
-                BeatInput::Act {
-                    action: Action::Release,
-                    grade,
-                },
-                steps,
-            );
-            return;
-        }
-        steps.push(Step::Between {
-            events: self.combat.abandon_charge(),
-        });
-        // Inside the next beat's window, the next beat is always the nearest:
-        // beats are further apart than two windows.
-        if self.nearest_is_next(now) {
-            self.resolve(BeatInput::Miss, steps);
-        }
-    }
-
-    /// Whether the next beat is at least as near to `now` as the last one
-    /// resolved (beat-and-timing FR-008).
-    fn nearest_is_next(&self, now: f64) -> bool {
-        let next = self.beat_time(self.next);
-        let previous = self.beat_time(self.next - 1);
-        next - now <= now - previous
-    }
-
-    fn resolve(&mut self, input: BeatInput, steps: &mut Vec<Step>) {
-        let beat = self.next;
-        let events = self.combat.resolve_beat(input);
-        self.next += 1;
-        steps.push(Step::Beat {
-            beat,
-            input,
+        let slot = notes[i].slot;
+        let judgement =
+            timing::grade(now - self.slot_time(slot)).map_or(Judgement::Miss, Judgement::Hit);
+        let events = self.combat.judge(i, judgement);
+        steps.push(Step::Note {
+            slot,
+            judgement: Some(judgement),
             events,
         });
     }
@@ -238,320 +209,253 @@ mod tests {
     use super::*;
     use crate::card::Card::{self, *};
     use crate::combat::Grade;
+    use crate::combat::tests::DUMMY;
     use crate::content::Room;
-    use crate::enemy::{EnemyId, EnemyKind, EnemySpec};
+    use crate::enemy::EnemySpec;
 
     const BEAT: f64 = 0.5;
 
-    fn quiet_room() -> Room {
-        let dummy = EnemySpec {
-            kind: EnemyKind::Dummy,
-            phase: 0,
-        };
-        Room {
+    fn encounter(enemies: Vec<EnemySpec>, order: &[Card]) -> Encounter {
+        let room = Room {
             name: "test",
             base_gold: 10,
-            enemies: vec![dummy, dummy],
-        }
+            enemies,
+        };
+        Encounter::start(Combat::with_draw_order(&room, order.to_vec(), 30), BEAT)
     }
 
-    fn encounter(order: &[Card], now: f64) -> Encounter {
-        let combat = Combat::with_draw_order(&quiet_room(), order.to_vec(), 30);
-        Encounter::start(combat, BEAT, now)
+    /// A Stick Strike on slot 1 against a Dummy, performed from song time 0:
+    /// count-in on song beats 0..3, slot 1 at song beat 4.
+    fn striking() -> Encounter {
+        let mut e = encounter(vec![DUMMY], &[StickStrike, StickStrike]);
+        e.composing().unwrap().place(0, 1).unwrap();
+        e.perform(0.0);
+        e
     }
 
-    fn beats(steps: &[Step]) -> Vec<(u32, BeatInput)> {
+    fn judged(steps: &[Step]) -> Vec<(u8, Option<Judgement>)> {
         steps
             .iter()
             .filter_map(|s| match s {
-                Step::Beat { beat, input, .. } => Some((*beat, *input)),
-                Step::Between { .. } => None,
+                Step::Note {
+                    slot, judgement, ..
+                } => Some((*slot, *judgement)),
+                Step::MeasureEnd { .. } => None,
             })
             .collect()
     }
 
-    const SPACE: Key = Key::Press(Action::Space);
+    const PERFECT: Option<Judgement> = Some(Judgement::Hit(Grade::Perfect));
+    const GOOD: Option<Judgement> = Some(Judgement::Hit(Grade::Good));
+    const MISS: Option<Judgement> = Some(Judgement::Miss);
 
-    fn act(grade: Grade) -> BeatInput {
-        BeatInput::Act {
-            action: Action::Space,
-            grade,
-        }
+    #[test]
+    fn composing_is_not_timed() {
+        let mut e = encounter(vec![EnemySpec::skeleton(1)], &[StickStrike]);
+        assert!(e.update(100.0, &[NoteKey::Hit]).is_empty());
+        assert!(e.composing().is_some());
+        assert!(!e.is_performing());
+        assert_eq!(e.count_in_number(1.0), None);
     }
 
     #[test]
-    fn the_first_room_counts_in_from_the_start_of_the_song() {
-        let e = encounter(&[GuardRoll; 4], 0.0);
-        // Count-in on song beats 0..3, room beat 1 on song beat 4.
-        assert_eq!(e.beat_time(1), 4.0 * BEAT);
+    fn the_count_in_starts_on_the_next_downbeat() {
+        let e = striking();
+        assert_eq!(e.slot_time(1), 4.0 * BEAT);
+        assert_eq!(e.slot_time(2), 4.5 * BEAT);
+        assert_eq!(e.measure_end(), 8.0 * BEAT);
         assert_eq!(e.count_in_number(0.0), Some(4));
-        assert_eq!(e.count_in_number(3.0 * BEAT + 0.1), Some(1));
+        assert_eq!(e.count_in_number(3.0 * BEAT + 0.01), Some(1));
         assert_eq!(e.count_in_number(4.0 * BEAT), None);
-    }
-
-    #[test]
-    fn a_later_room_waits_for_the_next_downbeat() {
-        // Song beat 9 has passed; the next downbeat is song beat 12.
-        let e = encounter(&[GuardRoll; 4], 9.2 * BEAT);
-        assert_eq!(e.beat_time(1), 16.0 * BEAT);
+        // Ending composing mid-measure waits for the next downbeat.
+        let mut e = encounter(vec![DUMMY], &[]);
+        e.perform(9.2 * BEAT);
+        assert_eq!(e.slot_time(1), 16.0 * BEAT);
         assert_eq!(e.count_in_number(10.0 * BEAT), None);
         assert_eq!(e.count_in_number(12.0 * BEAT), Some(4));
         // Exactly on a downbeat, that downbeat starts the count-in.
-        let e = encounter(&[GuardRoll; 4], 8.0 * BEAT);
-        assert_eq!(e.beat_time(1), 12.0 * BEAT);
+        let mut e = encounter(vec![DUMMY], &[]);
+        e.perform(8.0 * BEAT);
+        assert_eq!(e.slot_time(1), 12.0 * BEAT);
+        assert!(e.composing().is_none());
+        e.perform(20.0); // already performing: no change
+        assert_eq!(e.slot_time(1), 12.0 * BEAT);
     }
 
     #[test]
-    fn no_count_is_shown_once_the_room_is_under_way() {
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        e.update(4.0 * BEAT, &[SPACE]);
-        e.update(5.0 * BEAT, &[SPACE]);
-        for t in [4.5, 5.2, 5.5, 5.9] {
-            assert_eq!(e.count_in_number(t * BEAT), None, "at beat {t}");
-        }
+    fn presses_during_the_count_in_are_ignored() {
+        let mut e = striking();
+        let t1 = e.slot_time(1);
+        assert!(e.update(1.0 * BEAT, &[NoteKey::Hit]).is_empty());
+        assert!(e.update(t1 - 0.101, &[NoteKey::Hit]).is_empty());
+        let steps = e.update(t1 - 0.1, &[NoteKey::Hit]);
+        assert_eq!(judged(&steps), [(1, GOOD)]);
     }
 
     #[test]
-    fn presses_during_the_count_in_are_ignored_not_misses() {
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        let steps = e.update(1.0 * BEAT, &[SPACE]);
-        assert!(steps.is_empty());
-        // Still in the count-in 101 ms before beat 1.
-        let steps = e.update(4.0 * BEAT - 0.101, &[SPACE]);
-        assert!(steps.is_empty());
-        // Inside the window: judged.
-        let steps = e.update(4.0 * BEAT - 0.1, &[SPACE]);
-        assert_eq!(beats(&steps), vec![(1, act(Grade::Good))]);
-    }
-
-    #[test]
-    fn a_beat_with_no_input_misses_when_its_window_closes() {
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        let t1 = e.beat_time(1);
+    fn a_note_with_no_press_misses_when_its_window_closes() {
+        let mut e = striking();
+        let t1 = e.slot_time(1);
         assert!(e.update(t1 + 0.1, &[]).is_empty());
-        let steps = e.update(t1 + 0.101, &[]);
-        assert_eq!(beats(&steps), vec![(1, BeatInput::Miss)]);
+        assert_eq!(judged(&e.update(t1 + 0.101, &[])), [(1, MISS)]);
     }
 
     #[test]
-    fn several_closed_windows_resolve_in_order() {
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        let t3 = e.beat_time(3);
-        let steps = e.update(t3 + 0.2, &[]);
+    fn a_second_press_on_a_judged_note_is_ignored() {
+        let mut e = striking();
+        let t1 = e.slot_time(1);
         assert_eq!(
-            beats(&steps),
-            vec![
-                (1, BeatInput::Miss),
-                (2, BeatInput::Miss),
-                (3, BeatInput::Miss)
-            ]
+            judged(&e.update(t1 + 0.01, &[NoteKey::Hit])),
+            [(1, PERFECT)]
+        );
+        assert!(e.update(t1 + 0.05, &[NoteKey::Hit]).is_empty());
+        assert!(
+            e.update(t1 + 0.15, &[NoteKey::Hit]).is_empty(),
+            "nearer slot 1"
         );
     }
 
     #[test]
-    fn a_second_press_in_a_used_window_is_ignored() {
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        let t1 = e.beat_time(1);
-        e.update(t1, &[SPACE]);
-        let steps = e.update(t1 + 0.05, &[SPACE]);
-        assert!(steps.is_empty());
-        assert_eq!(e.next_beat(), 2);
+    fn an_early_press_outside_the_window_misses_the_nearest_note() {
+        let mut e = encounter(vec![DUMMY], &[StickStrike, StickStrike]);
+        let c = e.composing().unwrap();
+        c.place(0, 1).unwrap();
+        c.place(0, 3).unwrap();
+        e.perform(0.0);
+        let t1 = e.slot_time(1);
+        let t3 = e.slot_time(3);
+        e.update(t1, &[NoteKey::Hit]);
+        let steps = e.update(t3 - 0.15, &[NoteKey::Hit]);
+        assert_eq!(judged(&steps), [(3, MISS)]);
+        assert!(e.combat().chain_broken());
     }
 
     #[test]
-    fn an_early_press_outside_the_window_misses_the_next_beat() {
-        // Wrong-answer: early presses ignored, so spamming is free.
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        let t1 = e.beat_time(1);
-        e.update(t1, &[SPACE]);
-        let t2 = e.beat_time(2);
-        let steps = e.update(t2 - 0.15, &[SPACE]);
-        assert_eq!(beats(&steps), vec![(2, BeatInput::Miss)]);
-        // And beat 2 takes no further input.
-        let steps = e.update(t2, &[SPACE]);
-        assert!(steps.is_empty());
+    fn each_key_is_judged_only_against_its_own_notes() {
+        let mut e = encounter(vec![EnemySpec::skeleton(3)], &[StickStrike]);
+        e.composing().unwrap().place(0, 1).unwrap();
+        e.perform(0.0);
+        let t1 = e.slot_time(1);
+        // The parry key on the player's note: its nearest parry note is slot 3,
+        // 500 ms away, so it misses that.
+        let steps = e.update(t1, &[NoteKey::Parry]);
+        assert_eq!(judged(&steps), [(3, MISS)]);
+        let steps = e.update(t1 + 0.01, &[NoteKey::Hit]);
+        assert_eq!(judged(&steps), [(1, PERFECT)]);
     }
 
     #[test]
-    fn a_late_press_nearer_the_resolved_beat_is_ignored() {
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        let t1 = e.beat_time(1);
-        e.update(t1, &[SPACE]);
-        let steps = e.update(t1 + 0.15, &[SPACE]);
-        assert!(steps.is_empty());
-        assert_eq!(e.next_beat(), 2);
+    fn a_parry_on_time_is_graded() {
+        let mut e = encounter(vec![EnemySpec::skeleton(3)], &[]);
+        e.perform(0.0);
+        let steps = e.update(e.slot_time(3) + 0.05, &[NoteKey::Parry]);
+        assert_eq!(judged(&steps), [(3, GOOD)]);
+        assert_eq!(e.combat().player().hp, 28);
     }
 
     #[test]
-    fn targeting_works_during_the_count_in() {
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        e.update(0.1, &[Key::Target(Side::Right)]);
-        assert_eq!(e.combat().target(), Some(EnemyId(1)));
-    }
-
-    #[test]
-    fn targeting_works_during_a_charge() {
-        let mut e = charging();
-        e.update(e.beat_time(1) + 0.3, &[Key::Target(Side::Right)]);
-        assert_eq!(e.combat().target(), Some(EnemyId(1)));
-        assert!(e.combat().charge().is_some());
-    }
-
-    fn charging() -> Encounter {
-        let mut e = encounter(
-            &[SnareRoll, GuardRoll, GuardRoll, GuardRoll, GuardRoll],
-            0.0,
+    fn an_unparryable_note_lands_on_time_by_itself() {
+        let mut e = encounter(vec![EnemySpec::slime(1)], &[]);
+        e.perform(0.0);
+        let t7 = e.slot_time(7);
+        assert!(e.update(t7 - 0.01, &[]).is_empty());
+        assert_eq!(judged(&e.update(t7, &[])), [(7, None)]);
+        assert_eq!(e.combat().player().hp, 26);
+        // The parry key never answers it.
+        let mut e = encounter(vec![EnemySpec::slime(1)], &[]);
+        e.perform(0.0);
+        assert!(
+            e.update(e.slot_time(7) - 0.05, &[NoteKey::Parry])
+                .is_empty()
         );
-        let t1 = e.beat_time(1);
-        e.update(t1, &[Key::Press(Action::Slot(0))]);
-        assert!(e.combat().charge().is_some());
-        e
     }
 
     #[test]
-    fn the_middle_beat_of_a_charge_resolves_on_the_beat_as_a_hold() {
-        let mut e = charging();
-        let t2 = e.beat_time(2);
-        assert!(e.update(t2 - 0.01, &[]).is_empty());
-        let steps = e.update(t2, &[]);
-        assert_eq!(beats(&steps), vec![(2, BeatInput::Hold)]);
+    fn the_measure_ends_on_time_and_composing_begins() {
+        let mut e = striking();
+        let t1 = e.slot_time(1);
+        e.update(t1, &[NoteKey::Hit]);
+        assert!(e.update(e.measure_end() - 0.01, &[]).is_empty());
+        let steps = e.update(e.measure_end(), &[]);
+        assert!(matches!(steps.last(), Some(Step::MeasureEnd { .. })));
+        assert_eq!(e.combat().turn(), 2);
+        assert!(e.composing().is_some());
     }
 
     #[test]
-    fn releasing_on_the_third_beat_plays_the_charge() {
-        let mut e = charging();
-        let t3 = e.beat_time(3);
-        let steps = e.update(t3 + 0.02, &[Key::Release(0)]);
+    fn several_due_notes_resolve_in_order_then_the_measure_ends() {
+        let mut e = encounter(vec![EnemySpec::skeleton(2)], &[StickStrike, StickStrike]);
+        let c = e.composing().unwrap();
+        c.place(0, 1).unwrap();
+        c.place(0, 3).unwrap();
+        e.perform(0.0);
+        let steps = e.update(e.measure_end() + 1.0, &[]);
+        assert_eq!(judged(&steps), [(1, MISS), (2, MISS)]);
+        assert!(matches!(steps.last(), Some(Step::MeasureEnd { .. })));
+    }
+
+    #[test]
+    fn resuming_moves_the_rest_of_the_measure_by_whole_measures() {
+        let mut e = encounter(vec![DUMMY], &[StickStrike, StickStrike]);
+        let c = e.composing().unwrap();
+        c.place(0, 1).unwrap();
+        c.place(0, 5).unwrap();
+        e.perform(0.0);
+        let t1 = e.slot_time(1);
+        e.update(t1, &[NoteKey::Hit]);
+        let old_t5 = e.slot_time(5);
+        // Paused just after slot 1, resumed at the same song time: the next
+        // count-in starts on the following downbeat, two measures on.
+        e.resume(t1 + 0.1);
+        assert_eq!(e.slot_time(5), old_t5 + 8.0 * BEAT);
+        assert!(e.in_count_in(t1 + 0.2));
         assert_eq!(
-            beats(&steps),
-            vec![
-                (2, BeatInput::Hold),
-                (
-                    3,
-                    BeatInput::Act {
-                        action: Action::Release,
-                        grade: Grade::Perfect
-                    }
-                )
-            ]
+            e.count_in_number(t1 + 0.2),
+            None,
+            "waiting for the downbeat"
         );
+        assert_eq!(e.count_in_number(t1 + 4.0 * BEAT), Some(4));
+        // Presses wait for slot 5's window, not slot 1's.
+        let t5 = e.slot_time(5);
+        assert!(e.update(t5 - 0.15, &[NoteKey::Hit]).is_empty());
+        assert_eq!(judged(&e.update(t5, &[NoteKey::Hit])), [(5, PERFECT)]);
     }
 
     #[test]
-    fn other_presses_during_a_charge_are_ignored() {
-        let mut e = charging();
-        let t2 = e.beat_time(2);
-        let steps = e.update(t2 - 0.02, &[SPACE, Key::Press(Action::Slot(1))]);
-        assert!(steps.is_empty());
-        assert!(e.combat().charge().is_some());
-    }
-
-    #[test]
-    fn releasing_early_loses_the_charge_and_misses_the_beat_it_falls_on() {
-        let mut e = charging();
-        let t2 = e.beat_time(2);
-        let steps = e.update(t2 - 0.05, &[Key::Release(0)]);
-        assert!(matches!(steps[0], Step::Between { .. }));
-        assert_eq!(beats(&steps), vec![(2, BeatInput::Miss)]);
-        assert!(e.combat().charge().is_none());
-    }
-
-    #[test]
-    fn releasing_a_different_key_does_nothing() {
-        let mut e = charging();
-        let t2 = e.beat_time(2);
-        assert!(e.update(t2 - 0.05, &[Key::Release(1)]).is_empty());
-        assert!(e.combat().charge().is_some());
-    }
-
-    #[test]
-    fn holding_past_the_third_window_misses_and_loses_the_charge() {
-        let mut e = charging();
-        let t3 = e.beat_time(3);
-        let steps = e.update(t3 + 0.2, &[]);
-        assert_eq!(
-            beats(&steps),
-            vec![(2, BeatInput::Hold), (3, BeatInput::Miss)]
-        );
-        assert!(e.combat().charge().is_none());
-    }
-
-    #[test]
-    fn resuming_inserts_a_count_in_of_whole_measures() {
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        let t1 = e.beat_time(1);
-        e.update(t1, &[SPACE]);
-        let old_t2 = e.beat_time(2);
-        // Paused just after beat 1, resumed at the same song time.
-        e.resume(t1 + 0.2, |_| false);
-        let t2 = e.beat_time(2);
-        assert_eq!(t2, old_t2 + 4.0 * BEAT);
-        assert!(e.in_count_in(t1 + 0.3));
-        assert_eq!(e.count_in_number(old_t2), Some(4));
-        // Paused just after a beat's time but before its window closed:
-        // the count-in moves on a further measure to stay whole.
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        let t1 = e.beat_time(1);
-        e.resume(t1 + 0.05, |_| false);
-        assert_eq!(e.beat_time(1), t1 + 8.0 * BEAT);
-    }
-
-    #[test]
-    fn resuming_without_the_key_held_loses_the_charge() {
-        let mut e = charging();
-        let steps = e.resume(e.beat_time(1) + 0.2, |_| false);
-        assert!(matches!(steps[0], Step::Between { .. }));
-        assert!(e.combat().charge().is_none());
-        let mut e = charging();
-        assert!(e.resume(e.beat_time(1) + 0.2, |s| s == 0).is_empty());
-        assert!(e.combat().charge().is_some());
+    fn resuming_while_composing_or_long_before_a_count_in_changes_nothing() {
+        let mut e = encounter(vec![DUMMY], &[]);
+        e.resume(5.0);
+        assert!(e.composing().is_some());
+        e.perform(9.2 * BEAT);
+        let t1 = e.slot_time(1);
+        e.resume(9.5 * BEAT);
+        assert_eq!(e.slot_time(1), t1);
     }
 
     #[test]
     fn presses_at_frame_times_grade_perfect_at_120_fps() {
-        // judge-input-at-frame-time: a press made exactly on the beat is
-        // seen on the next frame. At 120 fps that is at most 8.3 ms late.
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
+        // judge-input-at-frame-time: a press exactly on a note is seen on the
+        // next frame, at most 8.3 ms late.
         let frame = 1.0 / 120.0;
         let mut perfect = 0;
-        for n in 1..=40 {
-            let t = e.beat_time(n);
-            let seen = ((t / frame).floor() + 1.0) * frame;
-            for step in e.update(seen, &[SPACE]) {
-                if let Step::Beat {
-                    input:
-                        BeatInput::Act {
-                            grade: Grade::Perfect,
-                            ..
-                        },
-                    ..
-                } = step
-                {
-                    perfect += 1;
-                }
+        let mut e = encounter(vec![DUMMY], &[GuardRoll; 4]);
+        for _ in 0..10 {
+            let c = e.composing().unwrap();
+            for start in [1, 3, 5, 7] {
+                c.place(0, start).unwrap();
             }
+            let now = e.combat().turn() as f64 * 10.0;
+            e.perform(now);
+            let times: Vec<f64> = [1, 3, 5, 7].map(|s| e.slot_time(s)).into();
+            for t in times {
+                let seen = ((t / frame).floor() + 1.0) * frame;
+                perfect += judged(&e.update(seen, &[NoteKey::Hit]))
+                    .iter()
+                    .filter(|(_, j)| *j == PERFECT)
+                    .count();
+            }
+            e.update(e.measure_end(), &[]);
         }
         assert_eq!(perfect, 40);
-    }
-
-    #[test]
-    fn after_resuming_the_count_in_ignores_presses_until_the_next_window() {
-        let mut e = encounter(&[GuardRoll; 4], 0.0);
-        let t1 = e.beat_time(1);
-        e.update(t1, &[SPACE]);
-        e.resume(t1 + 0.2, |_| false);
-        let t2 = e.beat_time(2);
-        assert!(e.update(t2 - 0.15, &[SPACE]).is_empty());
-        let steps = e.update(t2 - 0.05, &[SPACE]);
-        assert_eq!(beats(&steps), vec![(2, act(Grade::Good))]);
-    }
-
-    #[test]
-    fn resuming_long_before_a_pending_count_in_keeps_it() {
-        // Room 2 waiting for its downbeat: the count-in is still ahead.
-        let mut e = encounter(&[GuardRoll; 4], 9.2 * BEAT);
-        let t1 = e.beat_time(1);
-        e.resume(9.5 * BEAT, |_| false);
-        assert_eq!(e.beat_time(1), t1);
     }
 }

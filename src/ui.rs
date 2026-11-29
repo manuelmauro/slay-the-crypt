@@ -10,7 +10,6 @@ pub mod palette {
     pub const TILE: Color = Color::srgb(0.13, 0.12, 0.16);
     pub const TILE_EDGE: Color = Color::srgb(0.2, 0.19, 0.24);
     pub const FLASH: Color = Color::srgb(0.6, 0.12, 0.12);
-    pub const INTENT: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
     pub const WARNING: Color = Color::srgb(0.75, 0.1, 0.12);
     pub const CARD: Color = Color::srgb(0.16, 0.14, 0.2);
     pub const CARD_DIM: Color = Color::srgb(0.1, 0.09, 0.12);
@@ -21,7 +20,10 @@ pub mod palette {
     pub const HP: Color = Color::srgb(0.92, 0.32, 0.32);
     pub const BLOCK: Color = Color::srgb(0.4, 0.78, 0.92);
     pub const GROOVE: Color = Color::srgb(0.72, 0.45, 0.95);
-    pub const CHARGE: Color = Color::srgb(0.95, 0.55, 0.15);
+    pub const ATTACK: Color = Color::srgb(0.36, 0.16, 0.18);
+    pub const SKILL: Color = Color::srgb(0.14, 0.24, 0.38);
+    pub const OPEN: Color = Color::srgb(0.14, 0.28, 0.16);
+    pub const SPLAT: Color = Color::srgb(0.42, 0.18, 0.5);
 }
 
 /// A full-window column with the game's background.

@@ -1,6 +1,6 @@
 //! The demo's rooms (basement-encounters), as Rust data (content-as-rust-data).
 
-use crate::enemy::{EnemyKind, EnemySpec};
+use crate::enemy::EnemySpec;
 
 /// The demo song's tempo (beat-and-timing FR-001).
 pub const BPM: f64 = 90.0;
@@ -33,20 +33,9 @@ pub fn room_1() -> Room {
         name: "The Basement - Room 1",
         base_gold: 10,
         enemies: vec![
-            // The first Fly.
-            EnemySpec {
-                kind: EnemyKind::Bat,
-                phase: 0,
-            },
-            // Strike.
-            EnemySpec {
-                kind: EnemyKind::Skeleton,
-                phase: 3,
-            },
-            EnemySpec {
-                kind: EnemyKind::GreenSlime,
-                phase: 0,
-            },
+            EnemySpec::bat(0),
+            EnemySpec::skeleton(5),
+            EnemySpec::slime(0),
         ],
     }
 }
@@ -56,18 +45,7 @@ pub fn room_2() -> Room {
     Room {
         name: "The Basement - Room 2",
         base_gold: 15,
-        enemies: vec![
-            // The first Rattle: strikes on beats 4, 8, 12...
-            EnemySpec {
-                kind: EnemyKind::Skeleton,
-                phase: 0,
-            },
-            // Raise: strikes on beats 2, 6, 10...
-            EnemySpec {
-                kind: EnemyKind::Skeleton,
-                phase: 2,
-            },
-        ],
+        enemies: vec![EnemySpec::skeleton(3), EnemySpec::skeleton(7)],
     }
 }
 
@@ -79,13 +57,17 @@ pub fn run_rooms() -> [Room; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::enemy::{Enemy, EnemyId, Intent};
+    use crate::enemy::{Enemy, EnemyId, EnemyKind, Move};
 
-    /// The beats on which an enemy placed by `spec` deals damage, up to beat 12.
-    fn hits(spec: EnemySpec) -> Vec<u32> {
+    /// The notes an enemy placed by `spec` writes on each of its first turns.
+    fn notes(spec: EnemySpec, turns: usize) -> Vec<Vec<(u8, Move)>> {
         let mut e = Enemy::new(EnemyId(0), spec);
-        (1..=12)
-            .filter(|&b| e.act(b).and_then(Intent::damage).is_some())
+        (0..turns)
+            .map(|_| {
+                let n = e.notes();
+                e.next_turn();
+                n
+            })
             .collect()
     }
 
@@ -103,18 +85,17 @@ mod tests {
             kinds,
             [EnemyKind::Bat, EnemyKind::Skeleton, EnemyKind::GreenSlime]
         );
-        assert_eq!(hits(r.enemies[0]), [3, 7, 11], "Bat swoops");
-        assert_eq!(hits(r.enemies[1]), [1, 5, 9], "Skeleton strikes");
-        assert_eq!(hits(r.enemies[2]), [4, 8, 12], "Slime splats");
+        assert_eq!(notes(r.enemies[0], 1), [vec![(3, Move::Swoop)]]);
+        assert_eq!(notes(r.enemies[1], 1), [vec![(5, Move::Strike)]]);
+        assert_eq!(notes(r.enemies[2], 2), [vec![], vec![(7, Move::Splat)]]);
     }
 
     #[test]
-    fn room_2_skeletons_alternate_every_two_beats() {
+    fn room_2_skeletons_strike_on_beats_two_and_four() {
         let r = room_2();
         assert_eq!(r.base_gold, 15);
-        assert!(r.enemies.iter().all(|e| e.kind == EnemyKind::Skeleton));
-        assert_eq!(hits(r.enemies[0]), [4, 8, 12]);
-        assert_eq!(hits(r.enemies[1]), [2, 6, 10]);
+        assert_eq!(notes(r.enemies[0], 1), [vec![(3, Move::Strike)]]);
+        assert_eq!(notes(r.enemies[1], 1), [vec![(7, Move::Strike)]]);
     }
 
     #[test]

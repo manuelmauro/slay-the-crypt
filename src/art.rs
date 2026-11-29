@@ -8,7 +8,7 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use crypt_core::card::Card;
-use crypt_core::enemy::{EnemyKind, Intent};
+use crypt_core::enemy::{EnemyKind, Move};
 
 /// Every icon the demo draws (demo FR-010).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -18,14 +18,10 @@ pub enum Icon {
     Kick,
     Snare,
     Fill,
-    Fly,
     Swoop,
-    Perch,
-    Rattle,
-    WindUp,
     Hit,
-    Idle,
     Splat,
+    WindUp,
     Stagger,
     Evade,
 }
@@ -41,16 +37,11 @@ impl Icon {
         }
     }
 
-    pub fn for_intent(intent: Intent) -> Icon {
-        match intent {
-            Intent::Fly => Icon::Fly,
-            Intent::Swoop => Icon::Swoop,
-            Intent::Perch => Icon::Perch,
-            Intent::Rattle => Icon::Rattle,
-            Intent::Raise | Intent::WindUp => Icon::WindUp,
-            Intent::Strike => Icon::Hit,
-            Intent::Idle => Icon::Idle,
-            Intent::Splat => Icon::Splat,
+    pub fn for_move(m: Move) -> Icon {
+        match m {
+            Move::Swoop => Icon::Swoop,
+            Move::Strike => Icon::Hit,
+            Move::Splat => Icon::Splat,
         }
     }
 }
@@ -236,24 +227,12 @@ const ARROW_UP: &[&str] = &[
     "...cc...", "..cccc..", ".cccccc.", "cccccccc", "...cc...", "...cc...", "...cc...", "...cc...",
 ];
 
-const RATTLE: &[&str] = &[
-    "........", "w.w.w.w.", ".w.w.w.w", "........", "w.w.w.w.", ".w.w.w.w", "........", "........",
-];
-
 const STAGGER: &[&str] = &[
     "y......y", ".y.yy.y.", "..yyyy..", ".yy..yy.", ".yy..yy.", "..yyyy..", ".y.yy.y.", "y......y",
 ];
 
 const HIT: &[&str] = &[
     "e..ee..e", ".e.ee.e.", "..eeee..", "eeeyyeee", "eeeyyeee", "..eeee..", ".e.ee.e.", "e..ee..e",
-];
-
-const PAUSE: &[&str] = &[
-    "........", ".ww..ww.", ".ww..ww.", ".ww..ww.", ".ww..ww.", ".ww..ww.", ".ww..ww.", "........",
-];
-
-const IDLE: &[&str] = &[
-    "........", "........", "........", "........", "a..a..a.", "a..a..a.", "........", "........",
 ];
 
 const WIND_UP: &[&str] = &[
@@ -272,13 +251,9 @@ fn load_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     icons.insert(Icon::Kick, add(KICK));
     icons.insert(Icon::Snare, add(SNARE));
     icons.insert(Icon::Fill, add(FILL));
-    icons.insert(Icon::Rattle, add(RATTLE));
     icons.insert(Icon::Hit, add(HIT));
-    icons.insert(Icon::Perch, add(PAUSE));
     icons.insert(Icon::Stagger, add(STAGGER));
     icons.insert(Icon::Evade, add(FILL));
-    icons.insert(Icon::Fly, add(ARROW_UP));
-    icons.insert(Icon::Idle, add(IDLE));
     icons.insert(Icon::WindUp, add(WIND_UP));
     icons.insert(Icon::Splat, add(SPLAT));
     // A Swoop is a Fly turned upside down.
@@ -301,8 +276,8 @@ mod tests {
     #[test]
     fn every_bitmap_is_rectangular_and_coloured() {
         for rows in [
-            PLAYER, BAT, SKELETON, SLIME, STRIKE, GUARD, KICK, SNARE, FILL, ARROW_UP, RATTLE,
-            STAGGER, HIT, PAUSE, IDLE, WIND_UP, SPLAT,
+            PLAYER, BAT, SKELETON, SLIME, STRIKE, GUARD, KICK, SNARE, FILL, ARROW_UP, STAGGER, HIT,
+            WIND_UP, SPLAT,
         ] {
             let (w, h, data) = bitmap(rows);
             assert_eq!(data.len(), (w * h * 4) as usize);
