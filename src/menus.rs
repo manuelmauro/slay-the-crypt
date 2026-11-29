@@ -119,7 +119,7 @@ fn spawn_results(mut commands: Commands, run: Res<RunState>) {
         vec![Choice::Retry, Choice::Title]
     };
     let beats = |i: usize| {
-        run.room_turns
+        run.room_rounds
             .get(i)
             .map_or("-".to_string(), |b| b.to_string())
     };
@@ -132,8 +132,8 @@ fn spawn_results(mut commands: Commands, run: Res<RunState>) {
                 if victory { palette::GOLD } else { palette::HP },
             ));
             for line in [
-                format!("Room 1: {} turns", beats(0)),
-                format!("Room 2: {} turns", beats(1)),
+                format!("Room 1: {} rounds", beats(0)),
+                format!("Room 2: {} rounds", beats(1)),
                 format!("HP remaining: {}", run.hp()),
                 format!("Gold: {}", run.gold),
                 format!(

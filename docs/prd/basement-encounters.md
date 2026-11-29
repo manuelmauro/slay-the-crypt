@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Basement Encounters
-description: 'The two hand-authored rooms of the demo: the tutorial room with one of each enemy, and the Skeleton pair that strike on beats 2 and 4.'
+description: 'The two hand-authored rooms of the demo: the tutorial room with one of each enemy, and the Skeleton pair that strike on every even beat.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -24,69 +24,71 @@ Draft
 
 The demo needs a short sequence of rooms that introduces each enemy's skill
 and then asks for them under pressure. The rooms are authored by hand, so that
-a specific playthrough can be written down and checked note for note.
+a specific playthrough can be written down and checked beat for beat.
 
 ## Approach
 
 Room 1 holds one of each enemy, and an ideal playthrough clears it in two
-turns without losing HP. Room 2 holds two Skeletons that strike on beats 2
-and 4 of every measure, so each turn the player must parry or block twice. A
-downbeat Kick Drum pushes the first Strike from slot 3 to slot 5, and a note
-already placed on slot 5 cancels it.
+rounds without losing HP. Room 2 holds two Skeletons that between them strike
+on every even slot, so each round the player must parry or block four times,
+and every open slot is on an odd beat. A downbeat Kick Drum on slot 5, with the
+second Skeleton focused, pushes its Strike past slot 8 and frees the finisher.
 
-Both rooms are in **The Basement**, in 4/4 at the chosen tempo (`beat-and-timing`
-FR-001). Enemies stand in the row
-of `combat` FR-001 in the order listed.
+Both rooms are in **The Basement**, in 4/4 at the chosen tempo
+(`beat-and-timing` FR-001). Enemies stand in the row of `combat` FR-001 in the
+order listed.
 
 ## Requirements
 
 - **FR-001** **Room 1**, base gold 10.
 
-  | Place | Enemy       | Plan on turn 1        |
-  |-------|-------------|-----------------------|
-  | 1     | Bat         | Swoop on slot 3       |
-  | 2     | Skeleton    | Strike on slot 5      |
-  | 3     | Green Slime | wind-up               |
+  | Place | Enemy       | Round 1                |
+  |-------|-------------|------------------------|
+  | 1     | Bat         | Swoops on slots 2 and 6 |
+  | 2     | Skeleton    | Strikes on slots 4 and 8 |
+  | 3     | Green Slime | wind-up                |
 
-  The Skeleton strikes on slot 5 every turn.
+  The Skeleton strikes on slots 4 and 8 every round.
 - **FR-002** **Room 2**, base gold 15.
 
-  | Place | Enemy    | Strike on |
-  |-------|----------|-----------|
-  | 1     | Skeleton | slot 3    |
-  | 2     | Skeleton | slot 7    |
+  | Place | Enemy    | Strikes on     |
+  |-------|----------|----------------|
+  | 1     | Skeleton | slots 2 and 6  |
+  | 2     | Skeleton | slots 4 and 8  |
 
 - **FR-003** Normally the deck is shuffled (`demo` FR-004). Tests and the
   acceptance playthrough may instead fix the draw order.
 - **FR-004** **Acceptance playthrough of room 1.** Draw order: Kick Drum,
-  Stick Strike, Stick Strike, Guard Roll, Drum Fill (turn 1's hand), then
-  Stick Strike, Stick Strike, Guard Roll, Snare Roll, Guard Roll (turn 2's
-  hand). The player starts with 30 HP.
+  Stick Strike, Guard Roll, Drum Fill (round 1's hand, on D, F, J and K), then
+  Stick Strike, Snare Roll, Stick Strike, Guard Roll (round 2's hand). The
+  player starts with 30 HP and never focuses an enemy.
 
-  **Turn 1.** The staff holds the Bat's Swoop on slot 3 and the Skeleton's
-  Strike on slot 5. The player places Kick Drum on slot 1 aimed at the
-  Skeleton, Stick Strike on slot 4 aimed at the Bat, and Stick Strike on
-  slot 7 aimed at the Skeleton. Guard Roll and Drum Fill stay in hand.
+  **Round 1.** The preview reveals the Bat's Swoops on slots 2 and 6 and the
+  Skeleton's Strikes on slots 4 and 8. Slots 1, 3, 5 and 7 are open.
 
-  | Slot | Note                     | Grade   | Result                                                                                                       |
-  |------|--------------------------|---------|--------------------------------------------------------------------------------------------------------------|
-  | 1    | Kick Drum                | Good    | On the downbeat: 7 damage, the Skeleton is at 1 HP and staggered. Its Strike moves to slot 7, which holds the player's note, so it is removed. |
-  | 3    | Bat's Swoop, parried     | Perfect | No damage. The counter deals 2: the Bat is at 2 HP.                                                          |
-  | 4    | Stick Strike             | Good    | Slot 4 is right after the Swoop, so the Bat is on the ground: 4 damage, it dies.                             |
-  | 7    | Stick Strike             | Perfect | The last card, with every note clean: a finisher. 6 + 3 = 9 damage: the Skeleton dies.                        |
+  | Slot | Press                 | Grade   | Result                                                                                                              |
+  |------|-----------------------|---------|---------------------------------------------------------------------------------------------------------------------|
+  | 1    | D: Kick Drum          | Good    | The Bat is airborne, so it hits the Skeleton. A downbeat: 7 damage, the Skeleton is at 7 HP and staggered. Its Strike on 8 moves past the end and is removed; its Strike on 4 moves to 5. |
+  | 2    | Space: Bat's Swoop    | Perfect | No damage. The counter deals 2: the Bat is at 4 HP.                                                                 |
+  | 3    | F: Stick Strike       | Good    | Slot 3 is right after the Swoop, so the Bat is on the ground and is the target: 4 damage, it dies. Its Swoop on 6 is removed. |
+  | 4    | K: Drum Fill          | Perfect | Slot 4 is open since the stagger. Evade, and a fill bonus of +5.                                                     |
+  | 5    | Space: Skeleton's Strike | Good | Halved to 2, then prevented by the evade. The player has 30 HP.                                                    |
+  | 6    | F: Stick Strike       | Perfect | Slot 6 is open since the Bat died. 4 + 2 + 5 = 11 damage: the Skeleton dies.                                          |
+  | 7    | F: Stick Strike       | Good    | 4 damage: the Slime is at 16 HP.                                                                                     |
+  | 8    | D: Kick Drum          | Perfect | Not a downbeat: 3 + 2. Every note so far was clean, so it is a finisher: + 3 = 8 damage. The Slime is at 8 HP.        |
 
-  At the end of the measure every note was clean, so Groove rises to ×2. The
-  player has 30 HP. All five cards go to the discard pile.
+  At the end of the round every judged note was clean and the player lost no
+  HP, so Groove rises to ×2. The four cards go to the discard pile.
 
-  **Turn 2.** The Slime writes SPLAT on slot 7. The player places Stick Strike
-  on slots 1 and 2, both aimed at the Slime.
+  **Round 2.** The preview reveals the Slime's SPLAT on slot 7. Every other
+  slot is open.
 
-  | Slot | Note         | Grade   | Result                                             |
-  |------|--------------|---------|----------------------------------------------------|
-  | 1    | Stick Strike | Good    | 4 + 1 for Groove ×2 = 5 damage: the Slime is at 1 HP. |
-  | 2    | Stick Strike | Perfect | A finisher: 4 + 2 + 1 + 3 = 10 damage: the Slime dies. **Room cleared.** |
+  | Slot | Press            | Grade   | Result                                                       |
+  |------|------------------|---------|--------------------------------------------------------------|
+  | 1    | D: Stick Strike  | Good    | 4 + 1 for Groove ×2 = 5 damage: the Slime is at 3 HP.        |
+  | 2    | F: Snare Roll    | Perfect | 2 + 1 + 1 = 4 damage: the Slime dies. **Room cleared.**      |
 
-  At the end: the room is cleared on turn 2, the player has 30 HP, Groove is
+  At the end: the room is cleared in round 2, the player has 30 HP, Groove is
   ×2, and the player gains 20 gold.
 
 ## Non-Goals
@@ -96,14 +98,13 @@ of `combat` FR-001 in the order listed.
 
 ## Success Metrics
 
-- The FR-004 playthrough passes note for note as an automated test against the
-  combat core, checking after every note each enemy's HP and remaining notes,
-  the player's HP, block and evade, and which cards failed; and at the end of
-  each turn
-  the hand, the piles and the Groove tier.
+- The FR-004 playthrough passes beat for beat as an automated test against the
+  combat core, checking after every slot each enemy's HP and remaining notes,
+  the player's HP, block and evade, and the open slots; and at the end of each
+  round the hand, the piles and the Groove tier.
 - A playtester who knows the cards can clear room 2 without losing HP.
 
 ## Open Questions
 
-- Room 2 has not been playtested. Two parries a measure may be too easy, or
-  too much, without the right draw.
+- Room 2 asks for four answers a round. Is that too much alongside the card
+  keys, before the player has learnt them in room 1?

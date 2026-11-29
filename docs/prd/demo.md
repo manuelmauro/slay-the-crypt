@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Rhythm Deckbuilder Demo
-description: 'A playable vertical slice: the Drummer''s starter deck fighting through two rooms of The Basement at a chosen tempo, with calibration, count-in, Groove, victory and defeat.'
+description: 'A playable vertical slice: the Drummer''s starter deck fighting through two rooms of The Basement at a chosen tempo, in real-time rounds of preview and execution, with calibration, Groove, victory and defeat.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -27,13 +27,14 @@ Draft
 
 ## Problem
 
-slay-the-crypt rests on one untested idea: a deckbuilder where **each turn is
-a measure of music**. The player composes the measure by placing cards around
-the enemies' notes, then performs it in time, and how well they play decides
-what the cards do. Whether that is fun depends on things only a playable build
-can show: whether composing reads as a puzzle and not a chore, whether the
-performance feels fair and worth getting right, and whether the two halves
-feel like one game. Building the run structure, the map or
+slay-the-crypt rests on one untested idea: a deckbuilder where **each round
+is four bars of music**. The player reads the enemies' attacks while two bars
+preview them, then answers them live over the next two, firing the cards in
+hand with their keys on the beat and parrying with Space. How well they play
+decides what the cards do. Whether that is fun depends on things only a
+playable build can show: whether the preview gives enough time to plan,
+whether the execution feels fair and worth getting right, and whether choosing
+cards in real time still feels like a deckbuilder. Building the run structure, the map or
 more characters before answering that would be building on a guess.
 
 ## Approach
@@ -57,32 +58,32 @@ screen, a calibration screen and a victory or defeat screen, and nothing else.
   `basement-encounters`, in that order.
 - **FR-004** At the start of each room, the player's deck is rebuilt from the
   full starter deck and shuffled (`combat` FR-005), block is 0, Groove is ×1,
-  and the first turn's composing phase begins.
+  and the first round begins on the song's next bar (`beat-and-timing`
+  FR-003).
   HP is 30 at the start of room 1 and carries over unchanged into room 2.
 - **FR-005** When a room is cleared or the player is defeated, the rest of
-  that measure still plays: the playhead runs to the end of the bar, a banner
-  over the staff says **ROOM CLEARED** with the gold gained, or **DEFEATED**,
-  and the player's cards still on the staff are shown dimmed and have no
-  effect. Keys other than Escape do nothing until the measure ends. Then, after
-  room 1, room 2 begins in its first composing phase; after room 2, the victory
+  that round's execution still plays: the playhead runs to the end of the
+  timeline, and a banner over it says **ROOM CLEARED** with the gold gained,
+  or **DEFEATED**. Keys other than Escape do nothing until the execution ends.
+  Then, after room 1, room 2 begins with its first round; after room 2, the victory
   screen opens (FR-006); after a defeat, the defeat screen opens (FR-007). The
   music keeps playing throughout.
-- **FR-006** When room 2 has been cleared (FR-005), the victory screen shows: turns taken in
+- **FR-006** When room 2 has been cleared (FR-005), the victory screen shows: rounds taken in
   each room, HP remaining, total gold, and the number of Perfect, Good and Miss
   grades over the whole run. From there the player returns to the title screen.
-- **FR-007** When the player's HP reaches 0, the run ends: after the measure
-  (FR-005), the defeat screen shows the same statistics as FR-006, counted up to that note.
+- **FR-007** When the player's HP reaches 0, the run ends: after the execution
+  (FR-005), the defeat screen shows the same statistics as FR-006, counted up to that slot.
   It offers **Retry**, which starts a new run from room 1, and **Title**.
 - **FR-008** Pressing Escape during a room pauses it. The music and the clock
-  stop, and nothing is judged while paused. Pausing while composing changes
-  nothing else. Resuming a performance plays a one-measure count-in
-  (`beat-and-timing` FR-003), and the rest of the measure moves by whole
-  measures, so every unjudged note keeps its slot.
+  stop, and nothing is judged while paused. Resuming restarts the current
+  round from its preview at the song's next bar; slots already judged stay
+  judged (`beat-and-timing` FR-003).
 - **FR-009** During a room, all of the following are visible at once without
   scrolling, in a 1280×720 window: the row of enemies with their HP and state,
-  the staff with every note, rest and placed card, the hand with each card's
-  key, the player's HP, block and evade, the Groove tier, gold, the current
-  beat within the measure, and the grade of each judged note.
+  the timeline with every revealed slot, the four cards in hand with their
+  keys, the current target, the player's HP, block and evade, the Groove tier,
+  gold, whether the round is in preview or execution with its bar and beat,
+  and the grade of each judged slot.
 - **FR-010** Every card and enemy action is identified by an icon. Card text is
   at most one short line.
 
@@ -100,7 +101,7 @@ These ideas are part of the game's direction but are out of the demo:
 - syncopation cards, combo effects beyond the finisher, and Rest cards;
 - adaptive music layers driven by Groove;
 - meta-progression and unlocks;
-- the turn-based accessibility mode with no timing requirement;
+- the untimed accessibility mode with no timing requirement;
 - gamepad input, remapping, saved settings (calibration lasts for the session),
   localisation;
 - shipping builds for anything other than the development machine (macOS).

@@ -1,15 +1,18 @@
-//! The demo song and the calibration click, synthesised at startup as WAV
-//! data (procedural-placeholder-assets). Every beat's first sample is its
-//! onset, so song time and the beat grid agree exactly.
+//! The demo song, the calibration click and the enemies' preview cues,
+//! synthesised at startup as WAV data (procedural-placeholder-assets). Every
+//! beat's first sample is its onset, so song time and the beat grid agree
+//! exactly.
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use bevy::prelude::*;
 use crypt_core::content::{BEATS_PER_MEASURE, TEMPOS, beat_seconds};
+use crypt_core::encounter::Step;
+use crypt_core::enemy::Move;
 
 use crate::conductor::{Music, Settings};
-use crate::run::AppState;
+use crate::run::{AppState, RoomStep, RunState};
 
 pub const SAMPLE_RATE: u32 = 44_100;
 /// The song loops every eight measures (beat-and-timing FR-004).
@@ -30,11 +33,12 @@ pub fn click_seconds(bpm: u32) -> f64 {
     f64::from(BEATS_PER_MEASURE) * beat_seconds(bpm)
 }
 
-/// The song and the click at each tempo.
+/// The song and the click at each tempo, and a cue for each enemy move.
 #[derive(Resource)]
 pub struct Tracks {
     songs: Vec<(u32, Handle<AudioSource>)>,
     clicks: Vec<(u32, Handle<AudioSource>)>,
+    cues: Vec<(Move, Handle<AudioSource>)>,
 }
 
 impl Tracks {
@@ -53,7 +57,39 @@ impl Plugin for SynthPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PreStartup, synthesise)
             .add_systems(OnEnter(AppState::Run), play_song)
-            .add_systems(OnEnter(AppState::Calibration), play_click);
+            .add_systems(OnEnter(AppState::Calibration), play_click)
+            .add_systems(
+                Update,
+                play_cues
+                    .run_if(in_state(AppState::Run))
+                    .run_if(resource_exists::<RunState>),
+            );
+    }
+}
+
+/// basement-enemies FR-005: each enemy note sounds as the preview reveals it.
+fn play_cues(
+    mut commands: Commands,
+    mut steps: MessageReader<RoomStep>,
+    run: Res<RunState>,
+    tracks: Res<Tracks>,
+) {
+    for RoomStep { room, step } in steps.read() {
+        let Step::Revealed { slot } = step else {
+            continue;
+        };
+        let combat = run.combat();
+        let Some(i) = combat.note_at(*slot).filter(|_| *room == run.room) else {
+            continue;
+        };
+        let by = combat.notes()[i].by;
+        if let Some((_, cue)) = tracks.cues.iter().find(|(m, _)| *m == by) {
+            commands.spawn((
+                AudioPlayer(cue.clone()),
+                PlaybackSettings::DESPAWN,
+                DespawnOnExit(AppState::Run),
+            ));
+        }
     }
 }
 
@@ -83,7 +119,14 @@ fn synthesise(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) 
     };
     let songs = TEMPOS.map(|bpm| (bpm, add(song(bpm)))).into();
     let clicks = TEMPOS.map(|bpm| (bpm, add(click(bpm)))).into();
-    commands.insert_resource(Tracks { songs, clicks });
+    let cues = [Move::Swoop, Move::Strike, Move::Splat]
+        .map(|m| (m, add(cue(m))))
+        .into();
+    commands.insert_resource(Tracks {
+        songs,
+        clicks,
+        cues,
+    });
 }
 
 /// 16-bit mono PCM WAV.
@@ -240,6 +283,28 @@ pub fn song(bpm: u32) -> Vec<f32> {
     buf
 }
 
+/// The short sound of an enemy move in the preview (basement-enemies FR-005):
+/// a rising chirp for the Swoop, a low thud for the Strike, a wet burst for
+/// SPLAT.
+pub fn cue(m: Move) -> Vec<f32> {
+    let len = (0.16 * SAMPLE_RATE as f32) as usize;
+    let mut noise = Noise(0x0bad_cafe);
+    let mut phase = 0.0f32;
+    (0..len)
+        .map(|n| {
+            let t = seconds(n);
+            let (freq, decay, grit) = match m {
+                Move::Swoop => (900.0 + 2400.0 * t / 0.16, 18.0, 0.0),
+                Move::Strike => (220.0 - 500.0 * t, 22.0, 0.15),
+                Move::Splat => (140.0 + 60.0 * (TAU * 30.0 * t).sin(), 14.0, 0.6),
+            };
+            phase += TAU * freq / SAMPLE_RATE as f32;
+            let tone = if phase.sin() >= 0.0 { 1.0 } else { -1.0 };
+            (tone * (1.0 - grit) + noise.next() * grit) * (-t * decay).exp() * 0.35
+        })
+        .collect()
+}
+
 /// One measure of clicks at `bpm`, the downbeat higher (beat-and-timing FR-011).
 pub fn click(bpm: u32) -> Vec<f32> {
     let beat_len = beat_samples(bpm);
@@ -297,6 +362,17 @@ mod tests {
             let after: f32 = song[start..start + 150].iter().map(|s| s.abs()).sum();
             assert!(after > before, "beat {beat}");
         }
+    }
+
+    #[test]
+    fn each_move_has_its_own_short_cue() {
+        let cues = [Move::Swoop, Move::Strike, Move::Splat].map(cue);
+        for c in &cues {
+            assert!(!c.is_empty() && c.len() < SAMPLE_RATE as usize / 4);
+            assert!(c.iter().all(|s| s.abs() <= 1.0));
+        }
+        assert_ne!(cues[0], cues[1]);
+        assert_ne!(cues[1], cues[2]);
     }
 
     #[test]
