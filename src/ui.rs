@@ -8,11 +8,7 @@ pub mod palette {
     pub const BACKGROUND: Color = Color::srgb(0.055, 0.05, 0.075);
     pub const PANEL: Color = Color::srgb(0.09, 0.085, 0.12);
     pub const TILE: Color = Color::srgb(0.13, 0.12, 0.16);
-    pub const TILE_ALT: Color = Color::srgb(0.15, 0.14, 0.18);
     pub const TILE_EDGE: Color = Color::srgb(0.2, 0.19, 0.24);
-    pub const REACH: Color = Color::srgb(0.16, 0.24, 0.4);
-    pub const CHARGE_TILE: Color = Color::srgb(0.42, 0.26, 0.08);
-    pub const SPLAT_TILE: Color = Color::srgb(0.2, 0.36, 0.12);
     pub const FLASH: Color = Color::srgb(0.6, 0.12, 0.12);
     pub const INTENT: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
     pub const WARNING: Color = Color::srgb(0.75, 0.1, 0.12);

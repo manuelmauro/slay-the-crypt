@@ -1,13 +1,10 @@
-//! Beat-stepped combat (combat, pure-beat-stepped-combat-core).
+//! Beat-stepped card combat (combat, pure-beat-stepped-combat-core).
 
 use std::collections::VecDeque;
 
 use crate::card::{self, Card};
 use crate::content::{BEATS_PER_MEASURE, Room};
-use crate::enemy::{
-    self, BAT_DAMAGE, Enemy, EnemyId, EnemyKind, Intent, SKELETON_DAMAGE, SPLAT_DAMAGE, Telegraph,
-};
-use crate::grid::{Dir, Pos};
+use crate::enemy::{Enemy, EnemyId, EnemyKind, Intent, Telegraph};
 use crate::groove::Groove;
 use crate::rng::SplitMix64;
 
@@ -23,9 +20,10 @@ pub enum Grade {
 /// What the player did on a beat (combat FR-007, FR-014).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-    Arrow(Dir),
+    /// A slot key, 0-based.
+    Slot(usize),
     Space,
-    /// Releasing the held arrow of a charge.
+    /// Releasing the held key of a charge.
     Release,
 }
 
@@ -33,12 +31,19 @@ pub enum Action {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BeatInput {
     Miss,
-    /// The middle beat of a charge, with the arrow still held (combat FR-014).
+    /// The middle beat of a charge, with its key still held (combat FR-014).
     Hold,
     Act {
         action: Action,
         grade: Grade,
     },
+}
+
+/// A direction along the row, for targeting (combat FR-005).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,54 +54,50 @@ pub enum Outcome {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Player {
-    pub pos: Pos,
     pub hp: u32,
     pub block: u32,
+    pub evade: bool,
 }
 
 /// Everything that happened on a beat, in order, for presentation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CombatEvent {
     Rested,
-    PlayerMoved {
-        from: Pos,
-        to: Pos,
-    },
     CardPlayed {
         card: Card,
     },
-    ChargeStarted {
-        dir: Dir,
-    },
+    ChargeStarted,
     ChargeLost,
     BlockGained {
         amount: u32,
     },
-    BlockExpired,
+    EvadeGained,
+    /// Block and evade expiring at the end of a measure.
+    DefenceExpired,
+    /// An Attack at an airborne enemy (basement-enemies FR-001).
+    AttackMissed {
+        enemy: EnemyId,
+    },
     EnemyDamaged {
         enemy: EnemyId,
         amount: u32,
     },
+    EnemyStaggered {
+        enemy: EnemyId,
+    },
     EnemyDied {
         enemy: EnemyId,
     },
-    EnemyMoved {
+    /// An enemy took a step of its pattern.
+    EnemyActed {
         enemy: EnemyId,
-        from: Pos,
-        to: Pos,
-    },
-    EnemyPushed {
-        enemy: EnemyId,
-        from: Pos,
-        to: Pos,
+        intent: Intent,
     },
     PlayerHit {
         by: EnemyId,
         amount: u32,
         absorbed: u32,
-    },
-    Splat {
-        enemy: EnemyId,
+        evaded: bool,
     },
     Drew {
         slot: usize,
@@ -117,7 +118,6 @@ pub enum CombatEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Charge {
     pub slot: usize,
-    pub dir: Dir,
     /// The beat it began on, *c*.
     pub start: u32,
 }
@@ -131,10 +131,10 @@ pub const fn beat_in_measure(beat: u32) -> u32 {
 #[derive(Clone, Debug)]
 pub struct Combat {
     player: Player,
-    /// Living enemies, in room order (combat FR-006).
+    /// Living enemies, left to right (combat FR-001).
     enemies: Vec<Enemy>,
+    target: Option<EnemyId>,
     hand: [Option<Card>; HAND_SLOTS],
-    selected: Option<usize>,
     /// Top of the pile first.
     draw: VecDeque<Card>,
     discard: Vec<Card>,
@@ -173,31 +173,21 @@ impl Combat {
     }
 
     fn build(room: &Room, draw: Vec<Card>, hp: u32, rng: SplitMix64) -> Self {
-        let enemies = room
+        let enemies: Vec<Enemy> = room
             .enemies
             .iter()
             .enumerate()
-            .map(|(i, spec)| {
-                if let EnemyKind::Bat { flight } = &spec.kind {
-                    assert!(!flight.is_empty(), "a Bat needs a flight");
-                }
-                Enemy {
-                    id: EnemyId(i),
-                    kind: spec.kind.clone(),
-                    pos: spec.at,
-                    hp: spec.kind.max_hp(),
-                }
-            })
+            .map(|(i, &spec)| Enemy::new(EnemyId(i), spec))
             .collect();
         let mut combat = Combat {
             player: Player {
-                pos: room.player_start,
                 hp,
                 block: 0,
+                evade: false,
             },
+            target: enemies.first().map(|e| e.id),
             enemies,
             hand: [None; HAND_SLOTS],
-            selected: None,
             draw: draw.into(),
             discard: Vec::new(),
             rng,
@@ -217,6 +207,7 @@ impl Combat {
         &self.player
     }
 
+    /// Living enemies, left to right.
     pub fn enemies(&self) -> &[Enemy] {
         &self.enemies
     }
@@ -225,16 +216,12 @@ impl Combat {
         self.enemies.iter().find(|e| e.id == id)
     }
 
+    pub fn target(&self) -> Option<EnemyId> {
+        self.target
+    }
+
     pub fn hand(&self) -> &[Option<Card>; HAND_SLOTS] {
         &self.hand
-    }
-
-    pub fn selected(&self) -> Option<usize> {
-        self.selected
-    }
-
-    pub fn selected_card(&self) -> Option<Card> {
-        self.selected.and_then(|s| self.hand[s])
     }
 
     pub fn draw_pile(&self) -> usize {
@@ -271,58 +258,34 @@ impl Combat {
         self.outcome
     }
 
-    /// What each enemy will do on the next beat (combat FR-015).
+    /// What each enemy will do, left to right (combat FR-015).
     pub fn telegraphs(&self) -> Vec<Telegraph> {
-        let next = self.beat + 1;
-        let player = self.player.pos;
         self.enemies
             .iter()
-            .map(|e| {
-                let (intent, warning) = match &e.kind {
-                    EnemyKind::Bat { flight } => {
-                        let d = enemy::bat_direction(flight, next);
-                        (Intent::Fly(d), e.pos.step(d) == Some(player))
-                    }
-                    EnemyKind::Skeleton { phase } => {
-                        if !enemy::skeleton_steps(*phase, next) {
-                            (Intent::Pause, false)
-                        } else if e.pos.is_adjacent(player) {
-                            (Intent::Strike, true)
-                        } else {
-                            (Intent::Step, false)
-                        }
-                    }
-                    EnemyKind::GreenSlime => match beat_in_measure(next) {
-                        3 => (Intent::WindUp, false),
-                        4 => (
-                            Intent::Splat,
-                            enemy::splat_tiles(e.pos).any(|t| t == player),
-                        ),
-                        _ => (Intent::Idle, false),
-                    },
-                };
-                Telegraph {
-                    enemy: e.id,
-                    intent,
-                    warning,
-                }
-            })
+            .map(|e| e.telegraph(self.beat + 1))
             .collect()
     }
 
-    /// Selects or deselects a slot (combat FR-005).
-    pub fn select(&mut self, slot: usize) {
-        if self.charge.is_some()
-            || self.outcome.is_some()
-            || self.hand.get(slot).copied().flatten().is_none()
-        {
+    /// Moves the target along the row (combat FR-005).
+    pub fn retarget(&mut self, side: Side) {
+        if self.outcome.is_some() {
             return;
         }
-        self.selected = if self.selected == Some(slot) {
-            None
-        } else {
-            Some(slot)
+        let Some(i) = self.target_index() else {
+            return;
         };
+        let next = match side {
+            Side::Left => i.checked_sub(1),
+            Side::Right => Some(i + 1),
+        };
+        if let Some(e) = next.and_then(|n| self.enemies.get(n)) {
+            self.target = Some(e.id);
+        }
+    }
+
+    fn target_index(&self) -> Option<usize> {
+        let target = self.target?;
+        self.enemies.iter().position(|e| e.id == target)
     }
 
     /// Loses the charge in progress, if any, between beats (combat FR-014).
@@ -353,7 +316,7 @@ impl Combat {
         }
         self.refill(&mut log.events);
 
-        // 3. Each living enemy, in room order.
+        // 3. Each living enemy, left to right.
         let ids: Vec<EnemyId> = self.enemies.iter().map(|e| e.id).collect();
         for id in ids {
             self.enemy_action(id, &mut log);
@@ -362,12 +325,13 @@ impl Combat {
             }
         }
 
-        // 4. Block (combat FR-011) and the fill bonus
+        // 4. Block, evade (combat FR-011) and the fill bonus
         //    (drummer-starter-deck FR-004) expire at the end of the measure.
         if beat_in_measure(self.beat) == BEATS_PER_MEASURE {
-            if self.player.block > 0 {
+            if self.player.block > 0 || self.player.evade {
                 self.player.block = 0;
-                log.events.push(CombatEvent::BlockExpired);
+                self.player.evade = false;
+                log.events.push(CombatEvent::DefenceExpired);
             }
             self.fill = None;
         }
@@ -410,64 +374,59 @@ impl Combat {
             return;
         }
 
-        if reshuffle_now {
-            match action {
-                Action::Arrow(d) => self.move_player(d, &mut log.events),
-                Action::Space => log.events.push(CombatEvent::Rested),
-                Action::Release => {}
-            }
+        let card = match action {
+            Action::Slot(slot) if !reshuffle_now => self
+                .hand
+                .get(slot)
+                .copied()
+                .flatten()
+                .map(|card| (slot, card)),
+            _ => None,
+        };
+        let Some((slot, card)) = card else {
+            log.events.push(CombatEvent::Rested);
             return;
-        }
-
-        let selected = self.selected.and_then(|s| self.hand[s].map(|c| (s, c)));
-        match (action, selected) {
-            (Action::Arrow(d), Some((slot, card))) => match card {
-                Card::StickStrike | Card::KickDrum => match self.enemy_toward(d) {
-                    Some(target) => self.play_attack(slot, card, target, d, perfect, log),
-                    None => self.move_player(d, &mut log.events),
-                },
-                Card::DrumFill => self.play_drum_fill(slot, d, perfect, &mut log.events),
-                Card::SnareRoll => {
-                    self.charge = Some(Charge {
-                        slot,
-                        dir: d,
-                        start: self.beat,
-                    });
-                    log.events.push(CombatEvent::ChargeStarted { dir: d });
-                }
-                Card::GuardRoll => self.move_player(d, &mut log.events),
-            },
-            (Action::Arrow(d), None) => self.move_player(d, &mut log.events),
-            (Action::Space, Some((slot, Card::GuardRoll))) => {
+        };
+        match card {
+            Card::StickStrike | Card::KickDrum => self.play_attack(slot, card, perfect, log),
+            Card::GuardRoll => {
                 self.spend(slot, &mut log.events);
                 let amount = card::GUARD_BLOCK + if perfect { card::GUARD_PERFECT } else { 0 };
                 self.player.block += amount;
                 log.events.push(CombatEvent::BlockGained { amount });
             }
-            (Action::Space, _) => log.events.push(CombatEvent::Rested),
-            (Action::Release, _) => {}
+            Card::DrumFill => {
+                self.spend(slot, &mut log.events);
+                self.player.evade = true;
+                log.events.push(CombatEvent::EvadeGained);
+                self.fill = Some(if perfect {
+                    card::FILL_BONUS_PERFECT
+                } else {
+                    card::FILL_BONUS
+                });
+            }
+            Card::SnareRoll => {
+                self.charge = Some(Charge {
+                    slot,
+                    start: self.beat,
+                });
+                log.events.push(CombatEvent::ChargeStarted);
+            }
         }
     }
 
-    fn move_player(&mut self, d: Dir, events: &mut Vec<CombatEvent>) {
-        let from = self.player.pos;
-        if let Some(to) = from.step(d).filter(|&t| self.is_free(t)) {
-            self.player.pos = to;
-            events.push(CombatEvent::PlayerMoved { from, to });
-        }
-    }
-
-    /// Plays Stick Strike or Kick Drum at `target` (drummer-starter-deck FR-001, FR-002).
-    fn play_attack(
-        &mut self,
-        slot: usize,
-        card: Card,
-        target: EnemyId,
-        d: Dir,
-        perfect: bool,
-        log: &mut BeatLog,
-    ) {
+    /// Plays Stick Strike or Kick Drum at the target (drummer-starter-deck
+    /// FR-001, FR-002; basement-enemies FR-001).
+    fn play_attack(&mut self, slot: usize, card: Card, perfect: bool, log: &mut BeatLog) {
         self.spend(slot, &mut log.events);
+        let fill = self.take_fill_bonus();
+        let Some(target) = self.target else {
+            return;
+        };
+        if self.enemy(target).is_some_and(|e| e.airborne) {
+            log.events.push(CombatEvent::AttackMissed { enemy: target });
+            return;
+        }
         let downbeat = beat_in_measure(self.beat) == 1;
         let (base, bonus) = if card == Card::KickDrum {
             let base = if downbeat {
@@ -479,55 +438,13 @@ impl Combat {
         } else {
             (card::STRIKE_DAMAGE, card::STRIKE_PERFECT)
         };
-        let amount = base + if perfect { bonus } else { 0 } + self.take_fill_bonus();
+        let amount = base + if perfect { bonus } else { 0 } + fill;
         let survived = self.damage_enemy(target, amount, log);
         if card == Card::KickDrum && downbeat && survived {
-            self.push(target, d, &mut log.events);
+            self.enemy_mut(target).staggered = true;
+            log.events
+                .push(CombatEvent::EnemyStaggered { enemy: target });
         }
-    }
-
-    /// Kick Drum's push (drummer-starter-deck FR-002).
-    fn push(&mut self, id: EnemyId, d: Dir, events: &mut Vec<CombatEvent>) {
-        let Some(from) = self.enemy(id).map(|e| e.pos) else {
-            return;
-        };
-        if let Some(to) = from.step(d).filter(|&t| self.is_free(t)) {
-            self.enemy_mut(id).pos = to;
-            events.push(CombatEvent::EnemyPushed {
-                enemy: id,
-                from,
-                to,
-            });
-        }
-    }
-
-    /// drummer-starter-deck FR-004.
-    fn play_drum_fill(
-        &mut self,
-        slot: usize,
-        d: Dir,
-        perfect: bool,
-        events: &mut Vec<CombatEvent>,
-    ) {
-        self.spend(slot, events);
-        let from = self.player.pos;
-        for _ in 0..card::FILL_DASH {
-            match self.player.pos.step(d).filter(|&t| self.is_free(t)) {
-                Some(to) => self.player.pos = to,
-                None => break,
-            }
-        }
-        if self.player.pos != from {
-            events.push(CombatEvent::PlayerMoved {
-                from,
-                to: self.player.pos,
-            });
-        }
-        self.fill = Some(if perfect {
-            card::FILL_BONUS_PERFECT
-        } else {
-            card::FILL_BONUS
-        });
     }
 
     /// Snare Roll's release (combat FR-014, drummer-starter-deck FR-003).
@@ -537,12 +454,11 @@ impl Combat {
         let amount = card::SNARE_DAMAGE
             + if perfect { card::SNARE_PERFECT } else { 0 }
             + self.take_fill_bonus();
-        for tile in snare_tiles(self.player.pos, charge.dir) {
-            if let Some(id) = self.enemy_at(tile) {
-                self.damage_enemy(id, amount, log);
-                if self.outcome.is_some() {
-                    return;
-                }
+        let ids: Vec<EnemyId> = self.enemies.iter().map(|e| e.id).collect();
+        for id in ids {
+            self.damage_enemy(id, amount, log);
+            if self.outcome.is_some() {
+                return;
             }
         }
     }
@@ -552,7 +468,6 @@ impl Combat {
             if let Some(card) = self.hand[charge.slot].take() {
                 self.discard.push(card);
             }
-            self.selected = None;
             events.push(CombatEvent::ChargeLost);
         }
     }
@@ -563,7 +478,6 @@ impl Combat {
             self.discard.push(card);
             events.push(CombatEvent::CardPlayed { card });
         }
-        self.selected = None;
     }
 
     fn take_fill_bonus(&mut self) -> u32 {
@@ -597,63 +511,29 @@ impl Combat {
     // Enemies (basement-enemies).
 
     fn enemy_action(&mut self, id: EnemyId, log: &mut BeatLog) {
-        let Some(enemy) = self.enemy(id).cloned() else {
+        let beat = self.beat;
+        let Some(intent) = self.enemy_mut(id).act(beat) else {
             return;
         };
-        let player = self.player.pos;
-        match &enemy.kind {
-            EnemyKind::Bat { flight } => {
-                let d = enemy::bat_direction(flight, self.beat);
-                match enemy.pos.step(d) {
-                    Some(t) if t == player => self.damage_player(id, BAT_DAMAGE, log),
-                    Some(t) if self.enemy_at(t).is_none() => self.move_enemy(id, t, log),
-                    _ => {}
-                }
-            }
-            EnemyKind::Skeleton { phase } => {
-                if !enemy::skeleton_steps(*phase, self.beat) {
-                    return;
-                }
-                if enemy.pos.is_adjacent(player) {
-                    self.damage_player(id, SKELETON_DAMAGE, log);
-                } else if let Some(t) = enemy::skeleton_step(enemy.pos, player, |p| self.is_free(p))
-                {
-                    self.move_enemy(id, t, log);
-                }
-            }
-            EnemyKind::GreenSlime => {
-                if beat_in_measure(self.beat) != BEATS_PER_MEASURE {
-                    return;
-                }
-                log.events.push(CombatEvent::Splat { enemy: id });
-                for tile in enemy::splat_tiles(enemy.pos) {
-                    if tile == self.player.pos {
-                        self.damage_player(id, SPLAT_DAMAGE, log);
-                    } else if let Some(other) = self.enemy_at(tile) {
-                        self.damage_enemy(other, SPLAT_DAMAGE, log);
-                    }
-                    if self.outcome.is_some() {
-                        return;
-                    }
-                }
-            }
+        log.events
+            .push(CombatEvent::EnemyActed { enemy: id, intent });
+        if let Some(amount) = intent.damage() {
+            self.damage_player(id, amount, log);
         }
-    }
-
-    fn move_enemy(&mut self, id: EnemyId, to: Pos, log: &mut BeatLog) {
-        let enemy = self.enemy_mut(id);
-        let from = enemy.pos;
-        enemy.pos = to;
-        log.events.push(CombatEvent::EnemyMoved {
-            enemy: id,
-            from,
-            to,
-        });
     }
 
     // Damage (combat FR-009).
 
     fn damage_player(&mut self, by: EnemyId, amount: u32, log: &mut BeatLog) {
+        if std::mem::take(&mut self.player.evade) {
+            log.events.push(CombatEvent::PlayerHit {
+                by,
+                amount,
+                absorbed: amount,
+                evaded: true,
+            });
+            return;
+        }
         let absorbed = amount.min(self.player.block);
         self.player.block -= absorbed;
         let rest = amount - absorbed;
@@ -665,6 +545,7 @@ impl Combat {
             by,
             amount,
             absorbed,
+            evaded: false,
         });
         if self.player.hp == 0 {
             self.outcome = Some(Outcome::Defeated);
@@ -682,8 +563,21 @@ impl Combat {
         if !dead {
             return true;
         }
-        self.enemies.retain(|e| e.id != id);
+        let index = self
+            .enemies
+            .iter()
+            .position(|e| e.id == id)
+            .expect("a damaged enemy is alive");
+        self.enemies.remove(index);
         log.events.push(CombatEvent::EnemyDied { enemy: id });
+        // combat FR-005: the nearest living enemy to the right, else the left.
+        if self.target == Some(id) {
+            self.target = self
+                .enemies
+                .get(index)
+                .or_else(|| self.enemies.last())
+                .map(|e| e.id);
+        }
         if self.enemies.is_empty() {
             let gold = self.base_gold * u32::from(self.groove.tier());
             self.outcome = Some(Outcome::Cleared { gold });
@@ -692,8 +586,6 @@ impl Combat {
         false
     }
 
-    // Board queries.
-
     fn enemy_mut(&mut self, id: EnemyId) -> &mut Enemy {
         self.enemies
             .iter_mut()
@@ -701,80 +593,37 @@ impl Combat {
             .expect("enemy ids refer to living enemies")
     }
 
-    pub fn enemy_at(&self, tile: Pos) -> Option<EnemyId> {
-        self.enemies.iter().find(|e| e.pos == tile).map(|e| e.id)
+    /// Whether `kind` is in the row; for presentation and tests.
+    pub fn has(&self, kind: EnemyKind) -> bool {
+        self.enemies.iter().any(|e| e.kind == kind)
     }
-
-    fn enemy_toward(&self, d: Dir) -> Option<EnemyId> {
-        self.player.pos.step(d).and_then(|t| self.enemy_at(t))
-    }
-
-    fn is_free(&self, tile: Pos) -> bool {
-        tile != self.player.pos && self.enemy_at(tile).is_none()
-    }
-}
-
-/// The three tiles in front of `from` facing `d` (drummer-starter-deck FR-003).
-pub fn snare_tiles(from: Pos, d: Dir) -> Vec<Pos> {
-    let Some(front) = from.step(d) else {
-        return Vec::new();
-    };
-    let [a, b] = d.perpendicular();
-    [Some(front), front.step(a), front.step(b)]
-        .into_iter()
-        .flatten()
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::card::Card::*;
-    use crate::enemy::{EnemySpec, SkeletonPhase};
+    use crate::enemy::EnemySpec;
 
-    fn room(player: Pos, enemies: Vec<EnemySpec>) -> Room {
+    fn spec(kind: EnemyKind, phase: usize) -> EnemySpec {
+        EnemySpec { kind, phase }
+    }
+
+    const DUMMY: EnemySpec = EnemySpec {
+        kind: EnemyKind::Dummy,
+        phase: 0,
+    };
+
+    fn room(enemies: Vec<EnemySpec>) -> Room {
         Room {
             name: "test",
             base_gold: 10,
-            player_start: player,
             enemies,
         }
     }
 
-    fn p(c: char, r: u8) -> Pos {
-        Pos::at(c, r)
-    }
-
-    fn bat(at: Pos, flight: &[Dir]) -> EnemySpec {
-        EnemySpec {
-            kind: EnemyKind::Bat {
-                flight: flight.to_vec(),
-            },
-            at,
-        }
-    }
-
-    /// A Bat flying into a wall: it never moves and never hits anyone.
-    fn dummy(at: Pos, wall: Dir) -> EnemySpec {
-        bat(at, &[wall])
-    }
-
-    fn skeleton(at: Pos, phase: SkeletonPhase) -> EnemySpec {
-        EnemySpec {
-            kind: EnemyKind::Skeleton { phase },
-            at,
-        }
-    }
-
-    fn slime(at: Pos) -> EnemySpec {
-        EnemySpec {
-            kind: EnemyKind::GreenSlime,
-            at,
-        }
-    }
-
-    fn fight(room: Room, order: &[Card]) -> Combat {
-        Combat::with_draw_order(&room, order.to_vec(), 30)
+    fn fight(enemies: Vec<EnemySpec>, order: &[Card]) -> Combat {
+        Combat::with_draw_order(&room(enemies), order.to_vec(), 30)
     }
 
     fn good(action: Action) -> BeatInput {
@@ -795,7 +644,10 @@ mod tests {
         action: Action::Space,
         grade: Grade::Good,
     };
-    const UP: Action = Action::Arrow(Dir::Up);
+
+    fn slot(n: usize) -> Action {
+        Action::Slot(n)
+    }
 
     fn damage_dealt(events: &[CombatEvent]) -> Vec<u32> {
         events
@@ -811,473 +663,436 @@ mod tests {
         c.enemy(EnemyId(id)).map(|e| e.hp)
     }
 
+    /// Rests until `beat` has resolved.
+    fn rest_until(c: &mut Combat, beat: u32) {
+        while c.beat() < beat {
+            c.resolve_beat(REST);
+        }
+    }
+
+    // combat FR-001, FR-004
+
+    #[test]
+    fn a_room_starts_with_its_row_and_an_opening_hand() {
+        let c = fight(
+            vec![spec(EnemyKind::Bat, 0), spec(EnemyKind::Skeleton, 0)],
+            &[StickStrike, GuardRoll, KickDrum, SnareRoll, DrumFill],
+        );
+        let kinds: Vec<_> = c.enemies().iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, [EnemyKind::Bat, EnemyKind::Skeleton]);
+        assert_eq!(
+            c.hand(),
+            &[
+                Some(StickStrike),
+                Some(GuardRoll),
+                Some(KickDrum),
+                Some(SnareRoll)
+            ]
+        );
+        assert_eq!(c.draw_pile(), 1);
+        assert_eq!(c.discard_pile(), 0);
+        assert_eq!(c.player().hp, 30);
+        assert!(c.has(EnemyKind::Bat) && !c.has(EnemyKind::GreenSlime));
+    }
+
+    #[test]
+    fn a_shuffled_deck_depends_on_the_seed() {
+        let deck = card::starter_deck();
+        let a = Combat::new(&room(vec![DUMMY]), deck.clone(), 30, 1);
+        let b = Combat::new(&room(vec![DUMMY]), deck.clone(), 30, 1);
+        assert_eq!(a.hand(), b.hand());
+        let differs = (2..20)
+            .any(|seed| Combat::new(&room(vec![DUMMY]), deck.clone(), 30, seed).hand() != a.hand());
+        assert!(differs);
+    }
+
     // combat FR-005
 
     #[test]
-    fn selecting_toggles_and_ignores_empty_or_unknown_slots() {
-        let mut c = fight(
-            room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]),
-            &[StickStrike, GuardRoll, KickDrum],
+    fn the_target_starts_leftmost_and_moves_without_wrapping() {
+        let mut c = fight(vec![DUMMY, DUMMY, DUMMY], &[GuardRoll; 4]);
+        assert_eq!(c.target(), Some(EnemyId(0)));
+        c.retarget(Side::Left);
+        assert_eq!(c.target(), Some(EnemyId(0)));
+        c.retarget(Side::Right);
+        c.retarget(Side::Right);
+        assert_eq!(c.target(), Some(EnemyId(2)));
+        c.retarget(Side::Right);
+        assert_eq!(c.target(), Some(EnemyId(2)));
+        c.retarget(Side::Left);
+        assert_eq!(c.target(), Some(EnemyId(1)));
+    }
+
+    #[test]
+    fn a_dead_target_passes_to_the_right_then_the_left() {
+        let weak = spec(EnemyKind::Bat, 3); // perches first: on the ground after beat 1
+        let mut c = fight(vec![DUMMY, weak, DUMMY], &[StickStrike; 8]);
+        c.retarget(Side::Right);
+        c.resolve_beat(REST);
+        c.resolve_beat(perfect(slot(0))); // 6 damage: the Bat dies
+        assert_eq!(c.enemies().len(), 2);
+        assert_eq!(c.target(), Some(EnemyId(2)), "to its right");
+
+        let mut c = fight(vec![DUMMY, weak], &[StickStrike; 8]);
+        c.retarget(Side::Right);
+        c.resolve_beat(REST);
+        c.resolve_beat(perfect(slot(0)));
+        assert_eq!(
+            c.target(),
+            Some(EnemyId(0)),
+            "nothing to its right: the left"
         );
-        c.select(0);
-        assert_eq!(c.selected(), Some(0));
-        c.select(2);
-        assert_eq!(c.selected(), Some(2));
-        c.select(2);
-        assert_eq!(c.selected(), None);
-        c.select(3); // empty: only three cards in the deck
-        c.select(9);
-        assert_eq!(c.selected(), None);
+    }
+
+    #[test]
+    fn a_dead_enemy_that_is_not_the_target_leaves_the_target_alone() {
+        let weak = spec(EnemyKind::Bat, 3);
+        let mut c = fight(
+            vec![weak, DUMMY],
+            &[SnareRoll, StickStrike, StickStrike, StickStrike],
+        );
+        c.retarget(Side::Right);
+        c.resolve_beat(good(slot(0)));
+        c.resolve_beat(BeatInput::Hold);
+        c.resolve_beat(good(Action::Release)); // 5 to both: the Bat dies
+        assert_eq!(c.enemies().len(), 1);
+        assert_eq!(c.target(), Some(EnemyId(1)));
     }
 
     // combat FR-006
 
     #[test]
     fn the_player_acts_before_enemies() {
-        // Wrong-answer: enemies first, so the Skeleton hits even when it dies.
-        // Ruled-out-by: the paired case, where the Skeleton survives and hits.
-        let r = || {
-            room(
-                p('C', 5),
-                vec![skeleton(p('C', 4), SkeletonPhase::StepFirst)],
-            )
-        };
-        let mut kill = fight(r(), &[KickDrum, GuardRoll, GuardRoll, GuardRoll]);
-        kill.select(0);
-        kill.resolve_beat(perfect(UP)); // downbeat: 7 + 2 = 9 ≥ 8
-        assert_eq!(kill.outcome(), Some(Outcome::Cleared { gold: 10 }));
-        assert_eq!(kill.player().hp, 30);
-
-        let mut survive = fight(r(), &[StickStrike, GuardRoll, GuardRoll, GuardRoll]);
-        survive.select(0);
-        survive.resolve_beat(perfect(UP)); // 6 < 8
-        assert_eq!(hp_of(&survive, 0), Some(2));
-        assert_eq!(survive.player().hp, 26);
+        // The Skeleton strikes on beat 1, but a downbeat Perfect Kick Drum kills it first.
+        let mut c = fight(vec![spec(EnemyKind::Skeleton, 3), DUMMY], &[KickDrum; 4]);
+        let events = c.resolve_beat(perfect(slot(0)));
+        assert_eq!(c.player().hp, 30);
+        assert!(events.contains(&CombatEvent::EnemyDied { enemy: EnemyId(0) }));
+        // Paired: resting lets it strike.
+        let mut c = fight(vec![spec(EnemyKind::Skeleton, 3), DUMMY], &[KickDrum; 4]);
+        c.resolve_beat(REST);
+        assert_eq!(c.player().hp, 25);
     }
 
     #[test]
-    fn enemies_act_in_room_order() {
-        // Two Bats want the same tile; the first listed gets it.
-        // Wrong-answer: the later Bat moving first.
-        let r = room(
-            p('E', 5),
-            vec![bat(p('B', 2), &[Dir::Right]), bat(p('D', 2), &[Dir::Left])],
+    fn enemies_act_left_to_right() {
+        let mut c = fight(
+            vec![spec(EnemyKind::Skeleton, 3), spec(EnemyKind::Bat, 2)],
+            &[GuardRoll; 4],
         );
-        let mut c = fight(r, &[GuardRoll; 4]);
+        let events = c.resolve_beat(REST);
+        let hits: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                CombatEvent::PlayerHit { by, .. } => Some(*by),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hits, [EnemyId(0), EnemyId(1)]);
+    }
+
+    #[test]
+    fn clearing_the_room_stops_the_beat() {
+        let weak = spec(EnemyKind::Bat, 3);
+        let mut c = fight(
+            vec![weak],
+            &[StickStrike, StickStrike, StickStrike, StickStrike],
+        );
         c.resolve_beat(REST);
-        assert_eq!(c.enemy(EnemyId(0)).unwrap().pos, p('C', 2));
-        assert_eq!(c.enemy(EnemyId(1)).unwrap().pos, p('D', 2));
+        let events = c.resolve_beat(perfect(slot(0)));
+        assert_eq!(c.outcome(), Some(Outcome::Cleared { gold: 10 }));
+        assert_eq!(events.last(), Some(&CombatEvent::RoomCleared { gold: 10 }));
+        assert!(!events.iter().any(|e| matches!(e, CombatEvent::Drew { .. })));
+        assert!(
+            c.resolve_beat(REST).is_empty(),
+            "no beats after the outcome"
+        );
+    }
+
+    #[test]
+    fn defeat_ends_the_fight_at_once() {
+        let mut c = Combat::with_draw_order(
+            &room(vec![spec(EnemyKind::Skeleton, 3), spec(EnemyKind::Bat, 2)]),
+            vec![GuardRoll; 4],
+            5,
+        );
+        let events = c.resolve_beat(REST);
+        assert_eq!(c.outcome(), Some(Outcome::Defeated));
+        assert_eq!(events.last(), Some(&CombatEvent::PlayerDefeated));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, CombatEvent::PlayerHit { by: EnemyId(1), .. })),
+            "the Bat never acts"
+        );
     }
 
     // combat FR-007
 
     #[test]
-    fn an_attack_with_nothing_in_reach_moves_and_stays_selected() {
+    fn a_slot_key_plays_its_card_and_space_rests() {
         let mut c = fight(
-            room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]),
-            &[StickStrike, GuardRoll, GuardRoll, GuardRoll],
+            vec![DUMMY],
+            &[GuardRoll, StickStrike, GuardRoll, GuardRoll, GuardRoll],
         );
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(c.player().pos, p('C', 4));
-        assert_eq!(c.selected(), Some(0));
-        assert_eq!(c.hand()[0], Some(StickStrike));
-    }
-
-    #[test]
-    fn space_with_an_attack_selected_rests_and_keeps_it() {
-        let mut c = fight(
-            room(p('A', 2), vec![dummy(p('A', 1), Dir::Up)]),
-            &[StickStrike, GuardRoll, GuardRoll, GuardRoll],
-        );
-        c.select(0);
+        let events = c.resolve_beat(good(slot(1)));
+        assert_eq!(damage_dealt(&events), [4]);
+        assert_eq!(c.hand()[1], Some(GuardRoll), "refilled from the pile");
+        assert_eq!((c.draw_pile(), c.discard_pile()), (0, 1));
         let events = c.resolve_beat(REST);
         assert!(events.contains(&CombatEvent::Rested));
-        assert_eq!(c.selected(), Some(0));
-        assert_eq!(hp_of(&c, 0), Some(4));
+        assert_eq!(hp_of(&c, 0), Some(95));
     }
 
     #[test]
-    fn a_skill_selected_does_not_stop_arrows_moving() {
-        let mut c = fight(
-            room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]),
-            &[GuardRoll, GuardRoll, GuardRoll, GuardRoll],
-        );
-        c.select(0);
-        c.resolve_beat(good(Action::Arrow(Dir::Left)));
-        assert_eq!(c.player().pos, p('B', 5));
-        assert_eq!(c.selected(), Some(0));
-        assert_eq!(c.player().block, 0);
-    }
-
-    #[test]
-    fn moving_into_an_enemy_or_off_the_board_stays_put_and_is_clean() {
-        let mut c = fight(
-            room(p('A', 2), vec![dummy(p('A', 1), Dir::Up)]),
-            &[GuardRoll; 4],
-        );
-        c.resolve_beat(good(UP)); // nothing selected: a bump, not an attack
-        assert_eq!(c.player().pos, p('A', 2));
-        assert_eq!(hp_of(&c, 0), Some(4));
-        c.resolve_beat(good(Action::Arrow(Dir::Left)));
-        assert_eq!(c.player().pos, p('A', 2));
-        assert_eq!(c.groove().streak(), 2);
+    fn an_empty_slot_is_a_rest() {
+        let mut c = fight(vec![DUMMY], &[StickStrike, StickStrike]);
+        let events = c.resolve_beat(good(slot(3)));
+        assert!(events.contains(&CombatEvent::Rested));
+        assert_eq!(c.groove().streak(), 1, "a valid, clean action");
     }
 
     // combat FR-008
 
     #[test]
-    fn an_empty_draw_pile_costs_one_reshuffle_beat() {
+    fn running_out_makes_the_next_beat_a_reshuffle_beat() {
         let mut c = fight(
-            room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]),
-            &[GuardRoll; 6],
+            vec![DUMMY],
+            &[StickStrike, StickStrike, StickStrike, StickStrike],
         );
-        for beat in 1..=3 {
-            c.select(0);
-            let events = c.resolve_beat(REST);
-            assert!(
-                events
-                    .iter()
-                    .any(|e| matches!(e, CombatEvent::BlockGained { .. })),
-                "beat {beat} plays Guard Roll"
-            );
-        }
-        // Beat 3 emptied slot 0 with nothing left to draw.
-        assert_eq!(c.hand()[0], None);
+        assert!(!c.reshuffle_next());
+        c.resolve_beat(good(slot(0)));
         assert!(c.reshuffle_next());
-
-        // Beat 4 is the reshuffle beat: Space with Guard Roll selected rests.
-        // Wrong-answer: the card is played anyway.
-        c.select(1);
-        let events = c.resolve_beat(REST);
+        assert_eq!(c.hand()[0], None);
+        // On the reshuffle beat a slot key is a Rest.
+        let events = c.resolve_beat(good(slot(1)));
         assert!(events.contains(&CombatEvent::Rested));
         assert!(events.contains(&CombatEvent::Reshuffled));
-        assert_eq!(c.hand(), &[Some(GuardRoll); 4]);
-        assert_eq!(c.draw_pile(), 2);
-        assert_eq!(c.discard_pile(), 0);
+        assert_eq!(c.hand()[0], Some(StickStrike));
+        assert_eq!(c.hand()[1], Some(StickStrike), "slot 2 was not played");
         assert!(!c.reshuffle_next());
-        assert_eq!(c.groove().tier(), 2); // the reshuffle beat was clean
+        assert_eq!(c.discard_pile(), 0);
     }
 
     #[test]
-    fn on_a_reshuffle_beat_arrows_only_move() {
-        let mut c = fight(
-            room(p('A', 2), vec![dummy(p('A', 1), Dir::Up)]),
-            &[StickStrike, GuardRoll, GuardRoll, GuardRoll],
-        );
-        c.select(1);
-        c.resolve_beat(REST); // plays Guard Roll; nothing to draw
-        assert!(c.reshuffle_next());
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(hp_of(&c, 0), Some(4), "no attack on a reshuffle beat");
-        assert_eq!(c.player().pos, p('A', 2), "the tile is occupied");
-        assert!(!c.reshuffle_next(), "the reshuffle refilled the hand");
-        c.resolve_beat(good(Action::Arrow(Dir::Right)));
-        assert_eq!(c.player().pos, p('B', 2));
+    fn a_reshuffle_beat_with_no_input_is_a_miss_but_still_reshuffles() {
+        let mut c = fight(vec![DUMMY], &[StickStrike; 4]);
+        c.resolve_beat(good(slot(0)));
+        c.resolve_beat(good(slot(1))); // reshuffle beat
+        // Paired with the beat above: the same pile, now missed.
+        let mut d = fight(vec![DUMMY], &[StickStrike; 4]);
+        d.resolve_beat(good(slot(0)));
+        let events = d.resolve_beat(BeatInput::Miss);
+        assert!(events.contains(&CombatEvent::Reshuffled));
+        assert_eq!(c.groove().streak(), 2);
+        assert_eq!(d.groove().streak(), 0);
     }
 
+    // combat FR-009, FR-011
+
     #[test]
-    fn a_reshuffle_beat_with_no_input_is_a_miss() {
-        let mut c = fight(
-            room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]),
-            &[GuardRoll; 4],
-        );
-        for _ in 0..4 {
-            c.resolve_beat(REST);
-        }
-        assert_eq!(c.groove().tier(), 2);
-        c.select(0);
-        c.resolve_beat(REST);
-        assert!(c.reshuffle_next());
-        c.resolve_beat(BeatInput::Miss);
+    fn block_absorbs_damage_before_hp() {
+        let mut c = fight(vec![spec(EnemyKind::Skeleton, 2)], &[GuardRoll; 4]);
+        c.resolve_beat(good(slot(0))); // 4 block; the Skeleton raises
+        let events = c.resolve_beat(REST); // strikes for 5
+        assert!(events.contains(&CombatEvent::PlayerHit {
+            by: EnemyId(0),
+            amount: 5,
+            absorbed: 4,
+            evaded: false
+        }));
+        assert_eq!(c.player().hp, 29);
+        assert_eq!(c.player().block, 0);
         assert_eq!(c.groove().tier(), 1);
-        assert_eq!(c.hand(), &[Some(GuardRoll); 4]);
     }
 
-    // combat FR-009, FR-011, FR-012
-
     #[test]
-    fn block_absorbs_first_and_only_the_rest_costs_hp_and_groove() {
-        // 2 + 4 = 6 damage into 4 block: 2 HP lost, Groove reset.
-        let r = room(
-            p('C', 5),
-            vec![
-                bat(p('C', 4), &[Dir::Down]),
-                skeleton(p('B', 5), SkeletonPhase::StepFirst),
+    fn evade_prevents_a_whole_hit_before_block() {
+        let mut c = fight(
+            vec![spec(EnemyKind::Skeleton, 1)],
+            &[
+                GuardRoll, DrumFill, GuardRoll, GuardRoll, GuardRoll, GuardRoll,
             ],
         );
-        let mut c = fight(r, &[GuardRoll; 4]);
-        for _ in 0..4 {
-            c.resolve_beat(BeatInput::Miss); // build nothing, but test the reset below
-        }
-        let mut c2 = c.clone();
-        c.select(0);
-        c.resolve_beat(good(Action::Space));
-        assert_eq!(c.player().block, 0);
-        assert_eq!(c.player().hp, 30 - 4 * 2 - 4 * 2 - 2);
-        assert_eq!(c.groove(), Groove::default());
-        // Paired: Perfect gives 6 block, which absorbs all 6: no HP lost.
-        c2.select(0);
-        let hp = c2.player().hp;
-        c2.resolve_beat(perfect(Action::Space));
-        assert_eq!(c2.player().hp, hp);
-    }
-
-    #[test]
-    fn fully_absorbed_damage_keeps_groove() {
-        let r = room(p('C', 5), vec![bat(p('C', 4), &[Dir::Down])]);
-        let mut c = fight(r, &[GuardRoll; 8]);
-        for _ in 0..3 {
-            c.select(0);
-            c.resolve_beat(perfect(Action::Space));
-        }
+        c.resolve_beat(good(slot(0))); // 4 block
+        c.resolve_beat(good(slot(1))); // evade
+        let events = c.resolve_beat(REST); // strike for 5
+        assert!(events.contains(&CombatEvent::PlayerHit {
+            by: EnemyId(0),
+            amount: 5,
+            absorbed: 5,
+            evaded: true
+        }));
         assert_eq!(c.player().hp, 30);
-        assert_eq!(c.groove().streak(), 3);
+        assert_eq!(c.player().block, 4, "block untouched");
+        assert!(!c.player().evade, "used up");
     }
 
     #[test]
-    fn block_expires_at_the_end_of_beat_four_not_before() {
-        let r = room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]);
-        let mut c = fight(r, &[GuardRoll; 6]);
-        c.resolve_beat(REST);
-        c.resolve_beat(REST);
-        c.select(0);
-        c.resolve_beat(perfect(Action::Space)); // beat 3
-        assert_eq!(c.player().block, 6);
-        let events = c.resolve_beat(REST); // beat 4
+    fn evade_does_not_stack() {
+        // The Skeleton strikes and the Bat swoops on beat 3.
+        let mut c = fight(
+            vec![DUMMY, spec(EnemyKind::Skeleton, 1), spec(EnemyKind::Bat, 0)],
+            &[
+                DrumFill, DrumFill, GuardRoll, GuardRoll, GuardRoll, GuardRoll,
+            ],
+        );
+        c.resolve_beat(good(slot(0)));
+        c.resolve_beat(good(slot(1)));
+        assert!(c.player().evade);
+        let events = c.resolve_beat(REST);
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, CombatEvent::PlayerHit { evaded: true, .. }))
+        );
+        assert_eq!(c.player().hp, 28, "the second hit lands");
+    }
+
+    #[test]
+    fn block_evade_and_fill_expire_on_the_fourth_beat() {
+        let mut c = fight(
+            vec![DUMMY],
+            &[GuardRoll, DrumFill, StickStrike, GuardRoll, GuardRoll],
+        );
+        c.resolve_beat(good(slot(0)));
+        c.resolve_beat(good(slot(1)));
+        rest_until(&mut c, 3);
+        assert_eq!(c.player().block, 4);
+        assert!(c.player().evade);
+        assert_eq!(c.fill_bonus(), Some(3));
+        let events = c.resolve_beat(REST);
+        assert!(events.contains(&CombatEvent::DefenceExpired));
         assert_eq!(c.player().block, 0);
-        assert!(events.contains(&CombatEvent::BlockExpired));
+        assert!(!c.player().evade);
+        assert_eq!(c.fill_bonus(), None);
+        // Nothing to expire: no event.
+        rest_until(&mut c, 7);
+        assert!(!c.resolve_beat(REST).contains(&CombatEvent::DefenceExpired));
     }
 
     #[test]
-    fn block_gained_adds_to_block_held() {
-        let r = room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]);
-        let mut c = fight(r, &[GuardRoll; 6]);
-        c.select(0);
-        c.resolve_beat(good(Action::Space));
-        c.select(1);
-        c.resolve_beat(perfect(Action::Space));
+    fn evade_alone_expires_too() {
+        let mut c = fight(vec![DUMMY], &[DrumFill, GuardRoll, GuardRoll, GuardRoll]);
+        rest_until(&mut c, 3);
+        c.resolve_beat(good(slot(0)));
+        assert!(!c.player().evade);
+    }
+
+    #[test]
+    fn block_adds_up() {
+        let mut c = fight(vec![DUMMY], &[GuardRoll; 6]);
+        c.resolve_beat(perfect(slot(0)));
+        c.resolve_beat(good(slot(1)));
         assert_eq!(c.player().block, 10);
     }
 
-    // combat FR-013
+    // combat FR-010, drummer-starter-deck FR-001
 
     #[test]
-    fn gold_is_base_times_the_tier_when_the_last_enemy_dies() {
-        let r = room(p('A', 2), vec![dummy(p('A', 1), Dir::Up)]);
-        let mut c = fight(r, &[StickStrike, GuardRoll, GuardRoll, GuardRoll]);
-        for _ in 0..4 {
-            c.resolve_beat(REST);
-        }
-        c.select(0);
-        c.resolve_beat(perfect(UP));
-        assert_eq!(c.outcome(), Some(Outcome::Cleared { gold: 20 }));
+    fn stick_strike_deals_four_or_six_on_a_perfect() {
+        let mut c = fight(vec![DUMMY], &[StickStrike; 6]);
+        assert_eq!(damage_dealt(&c.resolve_beat(good(slot(0)))), [4]);
+        assert_eq!(damage_dealt(&c.resolve_beat(perfect(slot(1)))), [6]);
     }
 
     #[test]
-    fn nothing_resolves_after_the_room_ends() {
-        let r = room(p('C', 5), vec![bat(p('C', 4), &[Dir::Down])]);
-        let mut c = Combat::with_draw_order(&r, vec![GuardRoll; 4], 2);
-        let events = c.resolve_beat(REST);
-        assert!(events.contains(&CombatEvent::PlayerDefeated));
-        assert_eq!(c.outcome(), Some(Outcome::Defeated));
-        assert_eq!(c.player().hp, 0);
-        assert!(c.resolve_beat(REST).is_empty());
-        assert_eq!(c.beat(), 1);
-    }
-
-    // combat FR-014, drummer-starter-deck FR-003
-
-    fn snare_room() -> Room {
-        // Bats against the top wall and a Slime: the three tiles above C2,
-        // plus a dummy that keeps the room open.
-        room(
-            p('C', 2),
-            vec![
-                dummy(p('B', 1), Dir::Up),
-                slime(p('C', 1)),
-                dummy(p('D', 1), Dir::Up),
-                dummy(p('A', 5), Dir::Down),
-            ],
-        )
-    }
-
-    fn charged(grade_on_release: Grade) -> (Combat, Vec<CombatEvent>) {
-        let mut c = fight(
-            snare_room(),
-            &[SnareRoll, StickStrike, StickStrike, StickStrike, GuardRoll],
-        );
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(c.charge().map(|ch| ch.dir), Some(Dir::Up));
-        c.resolve_beat(BeatInput::Hold);
-        let events = c.resolve_beat(BeatInput::Act {
-            action: Action::Release,
-            grade: grade_on_release,
-        });
-        (c, events)
-    }
-
-    #[test]
-    fn snare_roll_hits_the_three_tiles_in_front() {
-        // Good release: 5 each. The Bats (4) die, the Slime (6) is left on 1.
-        // Wrong-answer: only the front tile is hit, or the bonus applies on Good.
-        let (c, events) = charged(Grade::Good);
-        assert_eq!(damage_dealt(&events), vec![5, 5, 5]);
-        assert_eq!(hp_of(&c, 1), Some(1));
-        assert_eq!(hp_of(&c, 0), None);
-        assert_eq!(hp_of(&c, 2), None);
-        assert_eq!(c.hand()[0], Some(GuardRoll), "the slot is refilled");
-        assert_eq!(c.charge(), None);
-        assert_eq!(c.groove().streak(), 3, "the held beat is clean");
-    }
-
-    #[test]
-    fn a_perfect_release_adds_two_to_each_tile() {
-        let (c, events) = charged(Grade::Perfect);
-        assert_eq!(damage_dealt(&events), vec![7, 7, 7]);
-        assert_eq!(hp_of(&c, 1), None);
-    }
-
-    #[test]
-    fn selection_is_locked_during_a_charge() {
-        let mut c = fight(
-            snare_room(),
-            &[SnareRoll, StickStrike, GuardRoll, GuardRoll],
-        );
-        c.select(0);
-        c.resolve_beat(good(UP));
-        c.select(1);
-        assert_eq!(c.selected(), Some(0));
-    }
-
-    #[test]
-    fn missing_the_release_beat_loses_the_card_unplayed() {
-        let mut c = fight(
-            snare_room(),
-            &[SnareRoll, StickStrike, StickStrike, StickStrike, GuardRoll],
-        );
-        c.select(0);
-        c.resolve_beat(good(UP));
-        c.resolve_beat(BeatInput::Hold);
-        let events = c.resolve_beat(BeatInput::Miss);
-        assert!(events.contains(&CombatEvent::ChargeLost));
-        assert!(damage_dealt(&events).is_empty());
-        assert_eq!(c.discard_pile(), 1);
-        assert_eq!(c.hand()[0], Some(GuardRoll));
-        assert_eq!(c.selected(), None);
-    }
-
-    #[test]
-    fn releasing_on_the_middle_beat_loses_the_charge() {
-        let mut c = fight(
-            snare_room(),
-            &[SnareRoll, StickStrike, StickStrike, StickStrike, GuardRoll],
-        );
-        c.select(0);
-        c.resolve_beat(good(UP));
-        let events = c.resolve_beat(good(Action::Release));
-        assert!(events.contains(&CombatEvent::ChargeLost));
-        assert!(damage_dealt(&events).is_empty());
-    }
-
-    #[test]
-    fn abandoning_between_beats_discards_and_empties_the_slot() {
-        let mut c = fight(
-            snare_room(),
-            &[SnareRoll, StickStrike, StickStrike, StickStrike, GuardRoll],
-        );
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(c.abandon_charge(), vec![CombatEvent::ChargeLost]);
-        assert_eq!(c.hand()[0], None);
-        assert_eq!(c.charge(), None);
-        c.resolve_beat(BeatInput::Miss);
-        assert_eq!(c.hand()[0], Some(GuardRoll), "refilled on the next beat");
-    }
-
-    #[test]
-    fn snare_tiles_skip_the_edge_of_the_board() {
-        assert_eq!(snare_tiles(p('A', 1), Dir::Up), vec![]);
-        assert_eq!(snare_tiles(p('A', 2), Dir::Up), vec![p('A', 1), p('B', 1)]);
-        assert_eq!(
-            snare_tiles(p('C', 3), Dir::Left),
-            vec![p('B', 3), p('B', 2), p('B', 4)]
-        );
+    fn guard_roll_blocks_four_or_six_on_a_perfect() {
+        let mut c = fight(vec![DUMMY], &[GuardRoll; 6]);
+        let events = c.resolve_beat(good(slot(0)));
+        assert!(events.contains(&CombatEvent::BlockGained { amount: 4 }));
+        let events = c.resolve_beat(perfect(slot(1)));
+        assert!(events.contains(&CombatEvent::BlockGained { amount: 6 }));
     }
 
     // drummer-starter-deck FR-002
 
     #[test]
-    fn kick_on_the_downbeat_deals_seven_and_pushes() {
-        let r = room(
-            p('C', 5),
-            vec![skeleton(p('C', 4), SkeletonPhase::PauseFirst)],
+    fn kick_drum_on_a_downbeat_deals_seven_and_staggers() {
+        let mut c = fight(
+            vec![spec(EnemyKind::Skeleton, 3)],
+            &[KickDrum, GuardRoll, GuardRoll, GuardRoll],
         );
-        let mut c = fight(r, &[KickDrum, GuardRoll, GuardRoll, GuardRoll]);
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(
-            c.enemy(EnemyId(0)).map(|e| (e.pos, e.hp)),
-            Some((p('C', 3), 1))
-        );
-    }
-
-    #[test]
-    fn kick_off_the_downbeat_deals_three_and_does_not_push() {
-        let r = room(
-            p('C', 5),
-            vec![skeleton(p('C', 4), SkeletonPhase::PauseFirst)],
-        );
-        let mut c = fight(r, &[KickDrum, GuardRoll, GuardRoll, GuardRoll]);
+        let events = c.resolve_beat(good(slot(0)));
+        assert_eq!(damage_dealt(&events), [7]);
+        assert!(events.contains(&CombatEvent::EnemyStaggered { enemy: EnemyId(0) }));
+        assert_eq!(c.player().hp, 30, "the beat 1 Strike was skipped");
         c.resolve_beat(REST);
-        c.select(0);
-        let events = c.resolve_beat(perfect(UP));
-        assert_eq!(damage_dealt(&events), vec![5]);
-        assert_eq!(
-            c.enemy(EnemyId(0)).map(|e| (e.pos, e.hp)),
-            Some((p('C', 4), 3))
-        );
+        assert_eq!(c.player().hp, 25, "and lands on beat 2");
     }
 
     #[test]
-    fn kick_cannot_push_into_a_wall_or_an_enemy() {
-        let r = room(
-            p('C', 2),
-            vec![
-                skeleton(p('C', 1), SkeletonPhase::PauseFirst),
-                skeleton(p('B', 2), SkeletonPhase::PauseFirst),
-                dummy(p('A', 2), Dir::Left),
+    fn kick_drum_off_the_downbeat_deals_three_and_does_not_stagger() {
+        let mut c = fight(vec![DUMMY], &[GuardRoll, KickDrum, GuardRoll, GuardRoll]);
+        c.resolve_beat(REST);
+        let events = c.resolve_beat(perfect(slot(1)));
+        assert_eq!(damage_dealt(&events), [5]);
+        assert!(!c.enemy(EnemyId(0)).unwrap().staggered);
+    }
+
+    #[test]
+    fn a_kick_that_kills_does_not_stagger() {
+        let mut c = fight(vec![spec(EnemyKind::Skeleton, 0), DUMMY], &[KickDrum; 4]);
+        let events = c.resolve_beat(perfect(slot(0)));
+        assert_eq!(damage_dealt(&events), [9]);
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, CombatEvent::EnemyStaggered { .. }))
+        );
+    }
+
+    // basement-enemies FR-001
+
+    #[test]
+    fn attacks_miss_an_airborne_bat_and_use_up_the_card() {
+        let mut c = fight(
+            vec![spec(EnemyKind::Bat, 0)],
+            &[
+                StickStrike,
+                StickStrike,
+                StickStrike,
+                StickStrike,
+                GuardRoll,
             ],
         );
-        let mut c = fight(r, &[KickDrum, KickDrum, GuardRoll, GuardRoll]);
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(
-            c.enemy(EnemyId(0)).map(|e| (e.pos, e.hp)),
-            Some((p('C', 1), 1))
-        );
-        // B2 pushed left would land on the dummy on A2.
-        for _ in 0..3 {
-            c.resolve_beat(REST);
+        let events = c.resolve_beat(perfect(slot(0)));
+        assert!(events.contains(&CombatEvent::AttackMissed { enemy: EnemyId(0) }));
+        assert_eq!(hp_of(&c, 0), Some(4));
+        assert_eq!(c.hand()[0], Some(GuardRoll), "the card was played");
+    }
+
+    #[test]
+    fn the_bat_can_be_hit_on_the_beats_after_a_swoop_and_a_perch() {
+        // Fly, Fly, Swoop on beat 3: hittable on beats 4 and 5.
+        for (beat, hittable) in [(3, false), (4, true), (5, true), (6, false)] {
+            let mut c = fight(
+                vec![spec(EnemyKind::Bat, 0), DUMMY],
+                &[GuardRoll, GuardRoll, GuardRoll, StickStrike, StickStrike],
+            );
+            rest_until(&mut c, beat - 1);
+            let events = c.resolve_beat(good(slot(3)));
+            assert_eq!(!damage_dealt(&events).is_empty(), hittable, "beat {beat}");
         }
-        c.select(1);
-        c.resolve_beat(good(Action::Arrow(Dir::Left))); // beat 5, a downbeat
-        assert_eq!(c.enemy(EnemyId(1)).map(|e| e.pos), Some(p('B', 2)));
+    }
+
+    #[test]
+    fn a_missed_attack_still_uses_up_the_fill_bonus() {
+        let mut c = fight(
+            vec![spec(EnemyKind::Bat, 0)],
+            &[DrumFill, StickStrike, GuardRoll, GuardRoll, GuardRoll],
+        );
+        c.resolve_beat(good(slot(0)));
+        c.resolve_beat(good(slot(1)));
+        assert_eq!(c.fill_bonus(), None);
     }
 
     // drummer-starter-deck FR-004
 
-    fn fill_room() -> Room {
-        // The player on B1: Up is a wall, Slimes left and right.
-        room(p('B', 1), vec![slime(p('A', 1)), slime(p('C', 1))])
-    }
-
     #[test]
-    fn drum_fill_is_played_even_when_it_cannot_move_and_bonuses_one_attack() {
+    fn drum_fill_adds_three_or_five_to_the_next_attack_only() {
         let mut c = fight(
-            fill_room(),
+            vec![DUMMY],
             &[
                 DrumFill,
                 StickStrike,
@@ -1287,224 +1102,197 @@ mod tests {
                 GuardRoll,
             ],
         );
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(c.player().pos, p('B', 1));
-        assert_eq!(c.fill_bonus(), Some(3));
-        c.select(1);
-        let first = c.resolve_beat(good(Action::Arrow(Dir::Left)));
-        c.select(2);
-        let second = c.resolve_beat(good(Action::Arrow(Dir::Right)));
-        assert_eq!(damage_dealt(&first), vec![7]);
-        assert_eq!(damage_dealt(&second), vec![4]);
+        c.resolve_beat(good(slot(0)));
+        assert_eq!(damage_dealt(&c.resolve_beat(good(slot(1)))), [7]);
+        assert_eq!(damage_dealt(&c.resolve_beat(good(slot(2)))), [4]);
+        let mut c = fight(
+            vec![DUMMY],
+            &[DrumFill, StickStrike, GuardRoll, GuardRoll, GuardRoll],
+        );
+        c.resolve_beat(perfect(slot(0)));
+        assert_eq!(damage_dealt(&c.resolve_beat(good(slot(1)))), [9]);
     }
 
     #[test]
-    fn a_perfect_drum_fill_gives_five() {
+    fn a_second_drum_fill_replaces_the_bonus() {
         let mut c = fight(
-            fill_room(),
-            &[DrumFill, StickStrike, StickStrike, GuardRoll],
+            vec![DUMMY],
+            &[DrumFill, DrumFill, StickStrike, GuardRoll, GuardRoll],
         );
-        c.select(0);
-        c.resolve_beat(perfect(UP));
-        assert_eq!(c.fill_bonus(), Some(5));
+        c.resolve_beat(perfect(slot(0)));
+        c.resolve_beat(good(slot(1)));
+        assert_eq!(c.fill_bonus(), Some(3));
     }
 
     #[test]
     fn the_fill_bonus_expires_at_the_end_of_the_measure() {
-        let run = |attack_beat: u32| {
+        let mut c = fight(
+            vec![DUMMY],
+            &[GuardRoll, GuardRoll, GuardRoll, DrumFill, StickStrike],
+        );
+        rest_until(&mut c, 3);
+        c.resolve_beat(good(slot(3))); // beat 4
+        assert_eq!(damage_dealt(&c.resolve_beat(good(slot(3)))), [4]);
+    }
+
+    // combat FR-014, drummer-starter-deck FR-003
+
+    #[test]
+    fn snare_roll_hits_every_enemy_including_airborne_ones() {
+        let mut c = fight(
+            vec![spec(EnemyKind::Bat, 0), DUMMY, DUMMY],
+            &[SnareRoll, GuardRoll, GuardRoll, GuardRoll, GuardRoll],
+        );
+        let events = c.resolve_beat(good(slot(0)));
+        assert!(events.contains(&CombatEvent::ChargeStarted));
+        assert_eq!(c.charge(), Some(Charge { slot: 0, start: 1 }));
+        c.resolve_beat(BeatInput::Hold);
+        let events = c.resolve_beat(perfect(Action::Release));
+        assert_eq!(damage_dealt(&events), [7, 7, 7]);
+        assert!(c.charge().is_none());
+        assert_eq!(c.hand()[0], Some(GuardRoll));
+    }
+
+    #[test]
+    fn the_fill_bonus_applies_to_every_snare_hit() {
+        let mut c = fight(
+            vec![DUMMY, DUMMY],
+            &[DrumFill, SnareRoll, GuardRoll, GuardRoll, GuardRoll],
+        );
+        c.resolve_beat(good(slot(0)));
+        c.resolve_beat(good(slot(1)));
+        c.resolve_beat(BeatInput::Hold);
+        let events = c.resolve_beat(good(Action::Release));
+        assert_eq!(damage_dealt(&events), [8, 8]);
+    }
+
+    #[test]
+    fn a_charge_is_lost_by_releasing_early_or_missing() {
+        for input in [BeatInput::Miss, good(Action::Space), good(slot(1))] {
             let mut c = fight(
-                fill_room(),
-                &[
-                    DrumFill,
-                    StickStrike,
-                    GuardRoll,
-                    GuardRoll,
-                    GuardRoll,
-                    GuardRoll,
-                ],
+                vec![DUMMY],
+                &[SnareRoll, GuardRoll, GuardRoll, GuardRoll, StickStrike],
             );
-            c.resolve_beat(REST);
-            c.resolve_beat(REST);
-            c.select(0);
-            c.resolve_beat(good(UP)); // beat 3
-            while c.beat() + 1 < attack_beat {
-                c.resolve_beat(REST);
-            }
-            c.select(1);
-            damage_dealt(&c.resolve_beat(good(Action::Arrow(Dir::Right))))
-        };
-        assert_eq!(run(4), vec![7]);
-        assert_eq!(run(5), vec![4]);
-    }
-
-    #[test]
-    fn drum_fill_stops_before_an_occupied_tile() {
-        let r = room(p('C', 5), vec![dummy(p('C', 3), Dir::Left)]);
-        let mut c = fight(r, &[DrumFill, GuardRoll, GuardRoll, GuardRoll]);
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(c.player().pos, p('C', 4));
-        let r = room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]);
-        let mut c = fight(r, &[DrumFill, GuardRoll, GuardRoll, GuardRoll]);
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(c.player().pos, p('C', 3));
-    }
-
-    // basement-enemies FR-001..FR-003
-
-    #[test]
-    fn a_bat_flying_into_the_player_hits_and_stays() {
-        let r = room(p('C', 5), vec![bat(p('C', 4), &[Dir::Down])]);
-        let mut c = fight(r, &[GuardRoll; 4]);
-        c.resolve_beat(REST);
-        assert_eq!(c.player().hp, 28);
-        assert_eq!(c.enemy(EnemyId(0)).unwrap().pos, p('C', 4));
-    }
-
-    #[test]
-    fn a_bat_blocked_by_another_enemy_stays() {
-        let r = room(
-            p('E', 5),
-            vec![bat(p('B', 2), &[Dir::Right]), dummy(p('C', 2), Dir::Up)],
-        );
-        let mut c = fight(r, &[GuardRoll; 4]);
-        c.resolve_beat(REST);
-        assert_eq!(c.enemy(EnemyId(0)).unwrap().pos, p('B', 2));
-    }
-
-    #[test]
-    fn an_adjacent_skeleton_strikes_instead_of_stepping() {
-        let r = room(
-            p('C', 5),
-            vec![skeleton(p('C', 4), SkeletonPhase::StepFirst)],
-        );
-        let mut c = fight(r, &[GuardRoll; 4]);
-        c.resolve_beat(REST);
-        assert_eq!(c.player().hp, 26);
-        assert_eq!(c.enemy(EnemyId(0)).unwrap().pos, p('C', 4));
-        c.resolve_beat(REST); // Pause
-        assert_eq!(c.player().hp, 26);
-    }
-
-    #[test]
-    fn splat_hits_the_player_and_enemies_on_beat_four() {
-        let r = room(
-            p('B', 4),
-            vec![slime(p('B', 3)), dummy(p('A', 3), Dir::Left)],
-        );
-        let mut c = fight(r, &[GuardRoll; 4]);
-        for _ in 0..3 {
-            c.resolve_beat(REST);
+            c.resolve_beat(good(slot(0)));
+            c.resolve_beat(BeatInput::Hold);
+            let events = c.resolve_beat(input);
+            assert!(events.contains(&CombatEvent::ChargeLost), "{input:?}");
+            assert!(damage_dealt(&events).is_empty());
+            assert_eq!(c.hand()[0], Some(StickStrike), "discarded and refilled");
         }
-        assert_eq!(c.player().hp, 30);
+    }
+
+    #[test]
+    fn a_release_on_the_middle_beat_loses_the_charge() {
+        let mut c = fight(vec![DUMMY], &[SnareRoll, GuardRoll, GuardRoll, GuardRoll]);
+        c.resolve_beat(good(slot(0)));
+        let events = c.resolve_beat(good(Action::Release));
+        assert!(events.contains(&CombatEvent::ChargeLost));
+    }
+
+    #[test]
+    fn abandoning_a_charge_discards_the_card() {
+        let mut c = fight(vec![DUMMY], &[SnareRoll, GuardRoll, GuardRoll, GuardRoll]);
+        c.resolve_beat(good(slot(0)));
+        assert_eq!(c.abandon_charge(), vec![CombatEvent::ChargeLost]);
+        assert_eq!(c.hand()[0], None);
+        assert_eq!(c.discard_pile(), 1);
+        assert!(c.abandon_charge().is_empty());
+    }
+
+    #[test]
+    fn a_charge_cannot_begin_on_a_reshuffle_beat() {
+        let mut c = fight(vec![DUMMY], &[StickStrike, SnareRoll, GuardRoll, GuardRoll]);
+        c.resolve_beat(good(slot(0)));
+        c.resolve_beat(good(slot(1)));
+        assert!(c.charge().is_none());
+    }
+
+    // combat FR-012
+
+    #[test]
+    fn hp_loss_resets_groove_but_absorbed_damage_does_not() {
+        let mut c = fight(vec![spec(EnemyKind::Skeleton, 3)], &[GuardRoll; 4]);
         c.resolve_beat(REST);
-        assert_eq!(c.player().hp, 27);
-        assert_eq!(hp_of(&c, 1), Some(1));
+        assert_eq!((c.groove().tier(), c.groove().streak()), (1, 0));
+        let mut c = fight(vec![spec(EnemyKind::Skeleton, 3)], &[GuardRoll; 4]);
+        // A Perfect Guard Roll absorbs the whole Strike? 6 ≥ 5.
+        c.resolve_beat(perfect(slot(0)));
+        assert_eq!(c.groove().streak(), 1);
+    }
+
+    #[test]
+    fn held_charge_beats_are_clean_and_misses_are_not() {
+        let mut c = fight(vec![DUMMY], &[SnareRoll, GuardRoll, GuardRoll, GuardRoll]);
+        c.resolve_beat(good(slot(0)));
+        c.resolve_beat(BeatInput::Hold);
+        assert_eq!(c.groove().streak(), 2);
+        c.resolve_beat(BeatInput::Miss);
+        assert_eq!(c.groove().streak(), 0);
+    }
+
+    // combat FR-013
+
+    #[test]
+    fn gold_is_base_times_the_groove_tier() {
+        // Perch on 1, Fly on 2 and 3, Swoop on 4, so on the ground for beat 5.
+        let weak = spec(EnemyKind::Bat, 3);
+        let mut c = fight(
+            vec![weak],
+            &[
+                GuardRoll,
+                StickStrike,
+                GuardRoll,
+                GuardRoll,
+                GuardRoll,
+                GuardRoll,
+            ],
+        );
+        rest_until(&mut c, 3);
+        c.resolve_beat(perfect(slot(0))); // 6 block absorbs the Swoop
+        assert_eq!(c.groove().tier(), 2);
+        c.resolve_beat(perfect(slot(1)));
+        assert_eq!(c.outcome(), Some(Outcome::Cleared { gold: 20 }));
     }
 
     // combat FR-015
 
     #[test]
-    fn telegraphs_show_next_beat_and_warn_when_they_would_hit() {
-        let r = room(
-            p('C', 4),
-            vec![
-                skeleton(p('C', 3), SkeletonPhase::StepFirst),
-                bat(p('B', 5), &[Dir::Up, Dir::Right]),
-                slime(p('D', 4)),
-            ],
-        );
-        let mut c = fight(r, &[GuardRoll; 4]);
-        let t = c.telegraphs();
-        assert_eq!((t[0].intent, t[0].warning), (Intent::Strike, true));
-        assert_eq!((t[1].intent, t[1].warning), (Intent::Fly(Dir::Up), false));
-        assert_eq!((t[2].intent, t[2].warning), (Intent::Idle, false));
-        c.resolve_beat(perfect(Action::Space)); // beat 1
-        let t = c.telegraphs();
-        assert_eq!((t[0].intent, t[0].warning), (Intent::Pause, false));
-        assert_eq!((t[1].intent, t[1].warning), (Intent::Fly(Dir::Right), true));
-        assert_eq!(t[2].intent, Intent::Idle);
-        c.resolve_beat(perfect(Action::Space)); // beat 2
-        assert_eq!(c.telegraphs()[2].intent, Intent::WindUp);
-        c.resolve_beat(perfect(Action::Space)); // beat 3
-        let t = c.telegraphs();
-        assert_eq!((t[2].intent, t[2].warning), (Intent::Splat, true));
-    }
-
-    #[test]
-    fn selected_card_is_the_card_in_the_selected_slot() {
+    fn telegraphs_follow_the_row_and_the_next_beat() {
         let mut c = fight(
-            room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]),
-            &[GuardRoll, KickDrum, GuardRoll, GuardRoll],
+            vec![spec(EnemyKind::Skeleton, 3), spec(EnemyKind::Bat, 0)],
+            &[GuardRoll; 4],
         );
-        assert_eq!(c.selected_card(), None);
-        c.select(1);
-        assert_eq!(c.selected_card(), Some(KickDrum));
-    }
-
-    #[test]
-    fn a_splat_telegraph_warns_only_when_the_player_is_adjacent() {
-        let r = room(p('E', 5), vec![slime(p('B', 3))]);
-        let mut c = fight(r, &[GuardRoll; 4]);
-        for _ in 0..3 {
-            c.resolve_beat(REST);
-        }
         let t = c.telegraphs();
-        assert_eq!((t[0].intent, t[0].warning), (Intent::Splat, false));
+        assert_eq!(t.len(), 2);
+        assert_eq!(t[0].intent, Some(Intent::Strike));
+        assert!(t[0].warning);
+        assert_eq!(t[1].intent, Some(Intent::Fly));
+        assert!(t[1].airborne);
+        c.resolve_beat(perfect(slot(0)));
+        let t = c.telegraphs();
+        assert_eq!(t[0].intent, Some(Intent::Rattle));
+        assert_eq!(t[0].next_damage, Some((4, 5)));
     }
 
     #[test]
-    fn block_only_expires_when_there_is_block() {
-        let r = room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]);
-        let mut c = fight(r, &[GuardRoll; 4]);
-        let mut events = Vec::new();
-        for _ in 0..4 {
-            events.extend(c.resolve_beat(REST));
-        }
-        assert!(!events.contains(&CombatEvent::BlockExpired));
-    }
-
-    #[test]
-    fn drum_fill_reports_a_move_only_when_it_moves() {
-        let mut c = fight(fill_room(), &[DrumFill, GuardRoll, GuardRoll, GuardRoll]);
-        c.select(0);
-        let events = c.resolve_beat(good(UP));
-        assert!(
-            !events
-                .iter()
-                .any(|e| matches!(e, CombatEvent::PlayerMoved { .. }))
+    fn retargeting_does_nothing_after_the_outcome() {
+        let mut c = Combat::with_draw_order(
+            &room(vec![spec(EnemyKind::Skeleton, 3), DUMMY]),
+            vec![GuardRoll; 4],
+            5,
         );
-        let r = room(p('C', 5), vec![dummy(p('A', 1), Dir::Up)]);
-        let mut c = fight(r, &[DrumFill, GuardRoll, GuardRoll, GuardRoll]);
-        c.select(0);
-        let events = c.resolve_beat(good(UP));
-        assert!(events.contains(&CombatEvent::PlayerMoved {
-            from: p('C', 5),
-            to: p('C', 3)
-        }));
+        c.resolve_beat(REST);
+        assert_eq!(c.outcome(), Some(Outcome::Defeated));
+        c.retarget(Side::Right);
+        assert_eq!(c.target(), Some(EnemyId(0)));
     }
 
     #[test]
-    fn the_fill_bonus_adds_to_every_tile_of_a_snare_roll() {
-        // Drum Fill up into the Slime on C1 cannot move but grants +3; the
-        // charge then starts on beat 2 and releases on beat 4, same measure.
-        // Wrong-answer: the bonus subtracted, or applied to one tile only.
-        let mut c = fight(
-            snare_room(),
-            &[
-                DrumFill, SnareRoll, GuardRoll, GuardRoll, GuardRoll, GuardRoll,
-            ],
+    fn beats_number_within_the_measure() {
+        assert_eq!(
+            (1..=9).map(beat_in_measure).collect::<Vec<_>>(),
+            [1, 2, 3, 4, 1, 2, 3, 4, 1]
         );
-        c.select(0);
-        c.resolve_beat(good(UP));
-        assert_eq!(c.player().pos, p('C', 2));
-        c.select(1);
-        c.resolve_beat(good(UP));
-        c.resolve_beat(BeatInput::Hold);
-        let events = c.resolve_beat(good(Action::Release));
-        assert_eq!(damage_dealt(&events), vec![8, 8, 8]);
-        assert_eq!(c.fill_bonus(), None);
     }
 }

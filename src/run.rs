@@ -7,11 +7,9 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use crypt_core::card::starter_deck;
-use crypt_core::combat::{Action, BeatInput, Combat, Grade, Outcome};
+use crypt_core::combat::{Action, BeatInput, Combat, Grade, Outcome, Side};
 use crypt_core::content::{BEAT_SECONDS, PLAYER_MAX_HP, Room, run_rooms};
 use crypt_core::encounter::{Encounter, Key, Step};
-use crypt_core::enemy::EnemyId;
-use crypt_core::grid::{Dir, Pos};
 
 use crate::conductor::{Conductor, ConductorSet, Music, Settings, set_music_paused};
 
@@ -114,13 +112,11 @@ fn seed() -> u64 {
         .unwrap_or(0)
 }
 
-/// A resolved step, for presentation, with where things stood before it.
+/// A resolved step, for presentation.
 #[derive(Message, Clone, Debug)]
 pub struct RoomStep {
     pub room: usize,
     pub step: Step,
-    pub before: Vec<(EnemyId, Pos)>,
-    pub player_before: Pos,
 }
 
 /// A room was cleared (combat FR-013).
@@ -152,24 +148,20 @@ fn begin_run(mut commands: Commands, mut conductor: ResMut<Conductor>) {
     commands.insert_resource(RunState::new(seed(), conductor.song_time()));
 }
 
-pub fn arrow(code: KeyCode) -> Option<Dir> {
+fn side(code: KeyCode) -> Option<Side> {
     match code {
-        KeyCode::ArrowUp => Some(Dir::Up),
-        KeyCode::ArrowDown => Some(Dir::Down),
-        KeyCode::ArrowLeft => Some(Dir::Left),
-        KeyCode::ArrowRight => Some(Dir::Right),
+        KeyCode::ArrowLeft => Some(Side::Left),
+        KeyCode::ArrowRight => Some(Side::Right),
         _ => None,
     }
 }
 
-fn arrow_key(dir: Dir) -> KeyCode {
-    match dir {
-        Dir::Up => KeyCode::ArrowUp,
-        Dir::Down => KeyCode::ArrowDown,
-        Dir::Left => KeyCode::ArrowLeft,
-        Dir::Right => KeyCode::ArrowRight,
-    }
-}
+const SLOT_KEYS: [KeyCode; 4] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+];
 
 fn slot(code: KeyCode) -> Option<usize> {
     match code {
@@ -190,16 +182,16 @@ fn map_key(message: &KeyboardInput) -> Option<Key> {
     match message.state {
         ButtonState::Pressed => {
             if let Some(s) = slot(message.key_code) {
-                Some(Key::Select(s))
-            } else if let Some(d) = arrow(message.key_code) {
-                Some(Key::Press(Action::Arrow(d)))
+                Some(Key::Press(Action::Slot(s)))
+            } else if let Some(side) = side(message.key_code) {
+                Some(Key::Target(side))
             } else if message.key_code == KeyCode::Space {
                 Some(Key::Press(Action::Space))
             } else {
                 None
             }
         }
-        ButtonState::Released => arrow(message.key_code).map(Key::Release),
+        ButtonState::Released => slot(message.key_code).map(Key::Release),
     }
 }
 
@@ -225,7 +217,9 @@ fn play_room(
             keys.clear();
             if !run.paused {
                 let now = conductor.song_time();
-                let steps = run.encounter.resume(now, |d| held.pressed(arrow_key(d)));
+                let steps = run.encounter.resume(now, |s| {
+                    held.pressed(SLOT_KEYS[s]) || held.pressed(numpad(s))
+                });
                 emit(&run, steps, &mut steps_out);
             }
             continue;
@@ -241,7 +235,6 @@ fn play_room(
 
     let now = settings.input_time(&conductor);
     let room = run.room;
-    let (before, player_before) = snapshot(run.combat());
     let steps = run.encounter.update(now, &keys);
     for step in &steps {
         if let Step::Beat { input, .. } = step {
@@ -249,12 +242,7 @@ fn play_room(
         }
     }
     for step in steps {
-        steps_out.write(RoomStep {
-            room,
-            step,
-            before: before.clone(),
-            player_before,
-        });
+        steps_out.write(RoomStep { room, step });
     }
 
     match run.combat().outcome() {
@@ -284,21 +272,20 @@ fn play_room(
     }
 }
 
-fn snapshot(combat: &Combat) -> (Vec<(EnemyId, Pos)>, Pos) {
-    (
-        combat.enemies().iter().map(|e| (e.id, e.pos)).collect(),
-        combat.player().pos,
-    )
+fn numpad(slot: usize) -> KeyCode {
+    [
+        KeyCode::Numpad1,
+        KeyCode::Numpad2,
+        KeyCode::Numpad3,
+        KeyCode::Numpad4,
+    ][slot]
 }
 
 fn emit(run: &RunState, steps: Vec<Step>, out: &mut MessageWriter<RoomStep>) {
-    let (before, player_before) = snapshot(run.combat());
     for step in steps {
         out.write(RoomStep {
             room: run.room,
             step,
-            before: before.clone(),
-            player_before,
         });
     }
 }
@@ -379,14 +366,30 @@ mod tests {
     }
 
     #[test]
-    fn digit_keys_select_cards() {
+    fn arrow_keys_move_the_target() {
         let mut app = app();
+        press(&mut app, KeyCode::ArrowRight, ButtonState::Pressed);
+        app.update();
+        let combat = app.world().resource::<RunState>().combat();
+        assert_eq!(combat.target(), Some(combat.enemies()[1].id));
+    }
+
+    #[test]
+    fn a_digit_on_the_beat_plays_that_slot() {
+        let mut app = app();
+        let t1 = app.world().resource::<RunState>().encounter.beat_time(1);
+        let card = app.world().resource::<RunState>().combat().hand()[2];
+        at(&mut app, t1);
         press(&mut app, KeyCode::Digit3, ButtonState::Pressed);
         app.update();
-        assert_eq!(
-            app.world().resource::<RunState>().combat().selected(),
-            Some(2)
-        );
+        let combat = app.world().resource::<RunState>().combat();
+        assert_eq!(combat.beat(), 1);
+        // The card left the hand unless it began a charge.
+        if card != Some(crypt_core::card::Card::SnareRoll) {
+            assert_eq!(combat.discard_pile(), 1);
+        } else {
+            assert!(combat.charge().is_some());
+        }
     }
 
     #[test]

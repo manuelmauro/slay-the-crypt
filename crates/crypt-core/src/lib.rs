@@ -9,7 +9,6 @@ pub mod combat;
 pub mod content;
 pub mod encounter;
 pub mod enemy;
-pub mod grid;
 pub mod groove;
 pub mod rng;
 pub mod timing;

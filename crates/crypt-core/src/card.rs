@@ -13,13 +13,11 @@ pub enum Card {
 /// How a card is played (combat FR-007).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardKind {
-    /// Played with an arrow at an adjacent enemy (reach 1).
+    /// Played at the target.
     Attack,
-    /// Played with Space.
+    /// Played on the player.
     Skill,
-    /// Played with an arrow, in that direction.
-    Move,
-    /// Played with an arrow held over three beats (combat FR-014).
+    /// Played by holding its key over three beats (combat FR-014).
     Charge,
 }
 
@@ -33,7 +31,6 @@ pub const KICK_OFFBEAT_DAMAGE: u32 = 3;
 pub const KICK_PERFECT: u32 = 2;
 pub const SNARE_DAMAGE: u32 = 5;
 pub const SNARE_PERFECT: u32 = 2;
-pub const FILL_DASH: u8 = 2;
 pub const FILL_BONUS: u32 = 3;
 pub const FILL_BONUS_PERFECT: u32 = 5;
 
@@ -41,8 +38,7 @@ impl Card {
     pub const fn kind(self) -> CardKind {
         match self {
             Card::StickStrike | Card::KickDrum => CardKind::Attack,
-            Card::GuardRoll => CardKind::Skill,
-            Card::DrumFill => CardKind::Move,
+            Card::GuardRoll | Card::DrumFill => CardKind::Skill,
             Card::SnareRoll => CardKind::Charge,
         }
     }
@@ -62,9 +58,9 @@ impl Card {
         match self {
             Card::StickStrike => "4 dmg. Perfect +2",
             Card::GuardRoll => "4 block. Perfect +2",
-            Card::KickDrum => "Downbeat: 7 + push. Else 3",
-            Card::SnareRoll => "Hold 2 beats: 5 to 3 tiles",
-            Card::DrumFill => "Dash 2. Next attack +3",
+            Card::KickDrum => "Downbeat 7, stagger. Else 3",
+            Card::SnareRoll => "Hold 2 beats: 5 to all",
+            Card::DrumFill => "Evade. Next attack +3",
         }
     }
 }
@@ -101,7 +97,7 @@ mod tests {
         assert_eq!(Card::KickDrum.kind(), CardKind::Attack);
         assert_eq!(Card::GuardRoll.kind(), CardKind::Skill);
         assert_eq!(Card::SnareRoll.kind(), CardKind::Charge);
-        assert_eq!(Card::DrumFill.kind(), CardKind::Move);
+        assert_eq!(Card::DrumFill.kind(), CardKind::Skill);
     }
 
     #[test]
@@ -136,8 +132,8 @@ mod tests {
     fn card_text_states_the_numbers_in_the_deck_table() {
         assert_eq!(StickStrike.text(), "4 dmg. Perfect +2");
         assert_eq!(GuardRoll.text(), "4 block. Perfect +2");
-        assert_eq!(KickDrum.text(), "Downbeat: 7 + push. Else 3");
-        assert_eq!(SnareRoll.text(), "Hold 2 beats: 5 to 3 tiles");
-        assert_eq!(DrumFill.text(), "Dash 2. Next attack +3");
+        assert_eq!(KickDrum.text(), "Downbeat 7, stagger. Else 3");
+        assert_eq!(SnareRoll.text(), "Hold 2 beats: 5 to all");
+        assert_eq!(DrumFill.text(), "Evade. Next attack +3");
     }
 }

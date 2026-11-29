@@ -1,20 +1,19 @@
 //! A room played against the beat: count-in, judging, and resolving each
 //! beat exactly once (beat-and-timing FR-002..FR-009, combat FR-014).
 
-use crate::combat::{Action, BeatInput, Combat, CombatEvent};
+use crate::combat::{Action, BeatInput, Combat, CombatEvent, Side};
 use crate::content::BEATS_PER_MEASURE;
-use crate::grid::Dir;
 use crate::timing::{self, EPSILON, WINDOW};
 
 /// A key event, already mapped from the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
-    /// Keys 1–4 (combat FR-005).
-    Select(usize),
-    /// An arrow or Space going down (beat-and-timing FR-005).
+    /// Left or Right, choosing the target (combat FR-005).
+    Target(Side),
+    /// A slot key or Space going down (beat-and-timing FR-005).
     Press(Action),
-    /// An arrow coming up.
-    Release(Dir),
+    /// A slot key coming up, 0-based.
+    Release(usize),
 }
 
 /// Something that happened while updating the room.
@@ -123,14 +122,14 @@ impl Encounter {
                 break;
             }
             match key {
-                Key::Select(slot) => self.combat.select(slot),
+                Key::Target(side) => self.combat.retarget(side),
                 Key::Press(action) => {
                     if self.combat.charge().is_none() && !self.in_count_in(now) {
                         self.press(now, action, &mut steps);
                     }
                 }
-                Key::Release(dir) => {
-                    if self.combat.charge().is_some_and(|c| c.dir == dir) {
+                Key::Release(slot) => {
+                    if self.combat.charge().is_some_and(|c| c.slot == slot) {
                         self.release(now, &mut steps);
                     }
                 }
@@ -141,10 +140,10 @@ impl Encounter {
 
     /// Resumes after a pause at song time `now` (demo FR-008). The next beat
     /// moves by whole measures until a full count-in fits before it.
-    /// A charge survives only if its arrow is still held.
-    pub fn resume(&mut self, now: f64, held: impl Fn(Dir) -> bool) -> Vec<Step> {
+    /// A charge survives only if its key is still held.
+    pub fn resume(&mut self, now: f64, held: impl Fn(usize) -> bool) -> Vec<Step> {
         let mut steps = Vec::new();
-        if self.combat.charge().is_some_and(|c| !held(c.dir)) {
+        if self.combat.charge().is_some_and(|c| !held(c.slot)) {
             steps.push(Step::Between {
                 events: self.combat.abandon_charge(),
             });
@@ -240,23 +239,19 @@ mod tests {
     use crate::card::Card::{self, *};
     use crate::combat::Grade;
     use crate::content::Room;
-    use crate::enemy::EnemyKind;
-    use crate::enemy::EnemySpec;
-    use crate::grid::Pos;
+    use crate::enemy::{EnemyId, EnemyKind, EnemySpec};
 
     const BEAT: f64 = 0.5;
 
     fn quiet_room() -> Room {
+        let dummy = EnemySpec {
+            kind: EnemyKind::Dummy,
+            phase: 0,
+        };
         Room {
             name: "test",
             base_gold: 10,
-            player_start: Pos::at('C', 5),
-            enemies: vec![EnemySpec {
-                kind: EnemyKind::Bat {
-                    flight: vec![Dir::Up],
-                },
-                at: Pos::at('A', 1),
-            }],
+            enemies: vec![dummy, dummy],
         }
     }
 
@@ -388,10 +383,18 @@ mod tests {
     }
 
     #[test]
-    fn selection_works_during_the_count_in() {
+    fn targeting_works_during_the_count_in() {
         let mut e = encounter(&[GuardRoll; 4], 0.0);
-        e.update(0.1, &[Key::Select(2)]);
-        assert_eq!(e.combat().selected(), Some(2));
+        e.update(0.1, &[Key::Target(Side::Right)]);
+        assert_eq!(e.combat().target(), Some(EnemyId(1)));
+    }
+
+    #[test]
+    fn targeting_works_during_a_charge() {
+        let mut e = charging();
+        e.update(e.beat_time(1) + 0.3, &[Key::Target(Side::Right)]);
+        assert_eq!(e.combat().target(), Some(EnemyId(1)));
+        assert!(e.combat().charge().is_some());
     }
 
     fn charging() -> Encounter {
@@ -400,7 +403,7 @@ mod tests {
             0.0,
         );
         let t1 = e.beat_time(1);
-        e.update(t1, &[Key::Select(0), Key::Press(Action::Arrow(Dir::Up))]);
+        e.update(t1, &[Key::Press(Action::Slot(0))]);
         assert!(e.combat().charge().is_some());
         e
     }
@@ -418,7 +421,7 @@ mod tests {
     fn releasing_on_the_third_beat_plays_the_charge() {
         let mut e = charging();
         let t3 = e.beat_time(3);
-        let steps = e.update(t3 + 0.02, &[Key::Release(Dir::Up)]);
+        let steps = e.update(t3 + 0.02, &[Key::Release(0)]);
         assert_eq!(
             beats(&steps),
             vec![
@@ -438,7 +441,7 @@ mod tests {
     fn other_presses_during_a_charge_are_ignored() {
         let mut e = charging();
         let t2 = e.beat_time(2);
-        let steps = e.update(t2 - 0.02, &[SPACE, Key::Press(Action::Arrow(Dir::Left))]);
+        let steps = e.update(t2 - 0.02, &[SPACE, Key::Press(Action::Slot(1))]);
         assert!(steps.is_empty());
         assert!(e.combat().charge().is_some());
     }
@@ -447,17 +450,17 @@ mod tests {
     fn releasing_early_loses_the_charge_and_misses_the_beat_it_falls_on() {
         let mut e = charging();
         let t2 = e.beat_time(2);
-        let steps = e.update(t2 - 0.05, &[Key::Release(Dir::Up)]);
+        let steps = e.update(t2 - 0.05, &[Key::Release(0)]);
         assert!(matches!(steps[0], Step::Between { .. }));
         assert_eq!(beats(&steps), vec![(2, BeatInput::Miss)]);
         assert!(e.combat().charge().is_none());
     }
 
     #[test]
-    fn releasing_a_different_arrow_does_nothing() {
+    fn releasing_a_different_key_does_nothing() {
         let mut e = charging();
         let t2 = e.beat_time(2);
-        assert!(e.update(t2 - 0.05, &[Key::Release(Dir::Left)]).is_empty());
+        assert!(e.update(t2 - 0.05, &[Key::Release(1)]).is_empty());
         assert!(e.combat().charge().is_some());
     }
 
@@ -494,13 +497,13 @@ mod tests {
     }
 
     #[test]
-    fn resuming_without_the_arrow_held_loses_the_charge() {
+    fn resuming_without_the_key_held_loses_the_charge() {
         let mut e = charging();
         let steps = e.resume(e.beat_time(1) + 0.2, |_| false);
         assert!(matches!(steps[0], Step::Between { .. }));
         assert!(e.combat().charge().is_none());
         let mut e = charging();
-        assert!(e.resume(e.beat_time(1) + 0.2, |d| d == Dir::Up).is_empty());
+        assert!(e.resume(e.beat_time(1) + 0.2, |s| s == 0).is_empty());
         assert!(e.combat().charge().is_some());
     }
 

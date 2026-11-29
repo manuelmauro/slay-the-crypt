@@ -13,13 +13,17 @@ just release   # build an optimised binary
 From the title screen, **Calibrate** once per session to set your input and
 visual offsets, then **Start**.
 
-| Key        | Does                                                                     |
-|------------|--------------------------------------------------------------------------|
-| 1–4        | Select a card. Selecting is free and is never judged                     |
-| Arrows     | On the beat: attack with the selected card, move, or play a move card    |
-| Space      | On the beat: play the selected skill, or rest                            |
-| Hold arrow | Charge cards: press on a beat, hold through the next, release on the third |
-| Esc        | Pause. Resuming counts you back in                                       |
+| Key            | Does                                                                   |
+|----------------|------------------------------------------------------------------------|
+| 1–4            | On the beat: play the card in that slot. Attacks hit the target        |
+| Left / Right   | Choose the target. Free at any time, never judged                      |
+| Space          | On the beat: rest                                                      |
+| Hold 1–4       | Snare Roll: press on a beat, hold through the next, release on the third |
+| Esc            | Pause. Resuming counts you back in                                     |
+
+Each enemy shows what it does next and how many beats until it hits. Your card
+lands first on each beat, then the enemies act. Block and evade last until the
+end of the measure.
 
 Perfect timing (±40 ms) adds the card's bonus. Good timing is within ±100 ms.
 Any other press, or no press at all, is a Miss. Four clean beats in a row
