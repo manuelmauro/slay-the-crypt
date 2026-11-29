@@ -32,18 +32,18 @@ for the rules to be deterministic and cheap to run.
 
 - The rules live in the `crypt-core` crate, which does not depend on Bevy, so
   the compiler enforces the boundary. Its `combat` module holds plain data
-  types for the board, units, hand, piles and Groove, and one entry point,
+  types for the enemy row, the player, hand, piles and Groove, and one entry point,
   `Combat::resolve_beat(input: BeatInput) -> Vec<CombatEvent>`. `BeatInput`
-  carries the action (arrow, Space, release or none), the grade, the selected
-  slot and the beat's position in its measure. `CombatEvent` records each thing
-  that happened, in order: moved, attacked, damaged, blocked, died, drew,
+  carries the action (a slot key, Space, release or none), the grade and the
+  beat's position in its measure. The target is part of the core's state. `CombatEvent` records each thing
+  that happened, in order: played, attacked, damaged, blocked, died, drew,
   reshuffled, Groove changed, room cleared, player died.
 - The core is deterministic. The only source of randomness is the deck shuffle,
   which uses an in-crate SplitMix64 generator seeded per room, with a
   Fisher–Yates shuffle. Tests set the seed or the draw order directly.
 - Bevy is the shell around it. The conductor and the judging system turn time
   and keys into `BeatInput`, one system calls `resolve_beat`, and the
-  presentation systems play the resulting events as animations and sounds. Grid
+  presentation systems play the resulting events as animations and sounds. UI
   entities mirror the core's state, and the core is the only source of truth
   for the rules.
 - Timing is part of the core too: `encounter` judges presses against the beat
@@ -59,7 +59,7 @@ for the rules to be deterministic and cheap to run.
   bottom against `combat` FR-006.
 - Rule tests need no Bevy `App`, run in microseconds, and work with
   `cargo mutants`.
-- Board state is represented twice: once in the core and once in the entities
+- Combat state is represented twice: once in the core and once in the entities
   that display it. Presentation must never write game state. A change that does
   is a defect.
 - Features that need ECS-style composition, if they arrive, are reconsidered

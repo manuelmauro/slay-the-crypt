@@ -30,8 +30,8 @@ Draft
 slay-the-crypt rests on one untested idea: in a deckbuilder, **the beat is the
 energy**. The music runs constantly, the player can play one card per beat, and
 every turn becomes "decide before the next downbeat". Whether that is fun
-depends on things only a playable build can show: whether a grid, a hand and
-enemy telegraphs can be read at 90 BPM, whether the timing feels fair, and
+depends on things only a playable build can show: whether a hand, a row of
+enemies and their telegraphs can be read at 90 BPM, whether the timing feels fair, and
 whether Groove creates a real dilemma. Building the run structure, the map or
 more characters before answering that would be building on a guess.
 
@@ -70,12 +70,12 @@ screen, a calibration screen and a victory or defeat screen, and nothing else.
   clock stop, and no beat resolves while paused. Resuming plays a one-measure
   count-in (`beat-and-timing` FR-003) before the next beat. The next beat moves
   by whole measures, so room downbeats stay on the music's downbeats. A charge
-  in progress (`combat` FR-014) survives the pause only if its arrow is still
+  in progress (`combat` FR-014) survives the pause only if its key is still
   held on resume; otherwise it is lost.
 - **FR-009** During a room, all of the following are visible at once without
-  scrolling, in a 1280×720 window: the grid with every unit, every enemy's
-  telegraph, the four hand slots with their key labels (1–4) and the selected
-  slot highlighted, the player's HP and block, each enemy's HP, the Groove tier
+  scrolling, in a 1280×720 window: the row of enemies with the target
+  highlighted, every enemy's telegraph and HP, the four hand slots with their
+  key labels (1–4), the player's HP, block and evade, the Groove tier
   and streak progress, gold, the current beat within the measure, and the grade
   of the last beat.
 - **FR-010** Every card and enemy action is identified by an icon. Card text is

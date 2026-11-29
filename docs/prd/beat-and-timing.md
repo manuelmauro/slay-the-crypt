@@ -48,7 +48,7 @@ input and one for visuals, absorb each machine's latency.
   of beat 1 and the tempo. It is never accumulated from frame times.
 - **FR-003** A **count-in** is one measure of four beats. It plays before beat 1
   of each room and after resuming from pause. During a count-in the screen
-  counts 4, 3, 2, 1 on its beats, telegraphs are visible, selection keys work,
+  counts 4, 3, 2, 1 on its beats, telegraphs are visible, targeting works,
   and action inputs are ignored: they are neither judged nor counted as Misses.
   No unit acts on a count-in beat.
 - **FR-004** The song loops seamlessly. Its loop length is a whole number of
@@ -56,9 +56,10 @@ input and one for visuals, absorb each machine's latency.
 
 ### Judging
 
-- **FR-005** Action inputs are the four arrow keys and Space, pressed, and the
-  release of a held arrow during a charge (`combat` FR-014). The keys 1–4 select
-  cards. They are never judged and never cause a Miss.
+- **FR-005** Action inputs are the slot keys 1–4 and Space, pressed, and the
+  release of a held slot key during a charge (`combat` FR-014). Left and Right
+  choose the target (`combat` FR-005). They are never judged and never cause a
+  Miss.
 - **FR-006** Each action beat *n*, at time *tₙ*, has a **window**
   [*tₙ* − 100 ms, *tₙ* + 100 ms], compared against calibrated input time
   (FR-010). The first action input inside the window is that beat's input. Its
@@ -93,7 +94,7 @@ input and one for visuals, absorb each machine's latency.
 - **FR-013** A beat indicator pulses on every beat, including count-in beats.
   The downbeat pulse is visibly distinct from the others.
 - **FR-014** When a beat resolves, its grade (Perfect, Good or Miss) appears
-  next to the player for at least 300 ms.
+  next to the player's HP for at least 300 ms.
 
 ## Non-Goals
 
