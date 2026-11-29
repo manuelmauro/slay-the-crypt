@@ -101,6 +101,9 @@ impl Encounter {
     /// The count shown at `now`: 4, 3, 2, 1 on the count-in's beats
     /// (beat-and-timing FR-003), or `None` outside it.
     pub fn count_in_number(&self, now: f64) -> Option<u8> {
+        if !self.in_count_in(now) {
+            return None;
+        }
         let start = self.count_in_start();
         let beat = (now / self.beat_seconds + EPSILON).floor() as i64;
         let k = beat - start;
@@ -301,6 +304,16 @@ mod tests {
         // Exactly on a downbeat, that downbeat starts the count-in.
         let e = encounter(&[GuardRoll; 4], 8.0 * BEAT);
         assert_eq!(e.beat_time(1), 12.0 * BEAT);
+    }
+
+    #[test]
+    fn no_count_is_shown_once_the_room_is_under_way() {
+        let mut e = encounter(&[GuardRoll; 4], 0.0);
+        e.update(4.0 * BEAT, &[SPACE]);
+        e.update(5.0 * BEAT, &[SPACE]);
+        for t in [4.5, 5.2, 5.5, 5.9] {
+            assert_eq!(e.count_in_number(t * BEAT), None, "at beat {t}");
+        }
     }
 
     #[test]

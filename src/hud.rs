@@ -190,7 +190,7 @@ fn left_panel(parent: &mut ChildSpawnerCommands) {
     parent
         .spawn((
             Node {
-                width: Val::Px(250.0),
+                width: Val::Px(290.0),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(6.0),
                 padding: UiRect::all(Val::Px(12.0)),
