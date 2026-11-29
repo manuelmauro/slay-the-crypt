@@ -8,6 +8,7 @@ mod hud;
 mod logging;
 mod menus;
 mod run;
+mod sfx;
 mod ui;
 
 use bevy::prelude::*;

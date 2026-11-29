@@ -210,6 +210,7 @@ fn left_panel(parent: &mut ChildSpawnerCommands) {
                 "<- ->  move the cursor",
                 "Up/Dn  change its target",
                 "Bksp   take it back",
+                "Space  hear the measure",
                 "Enter  play the measure",
             ] {
                 p.spawn(ui::text(line, 13.0, palette::TEXT));
@@ -817,7 +818,7 @@ fn draw_staff(
     let composing = combat.phase() == Phase::Composing;
     let performing = run.encounter.is_performing();
     // demo FR-005: after the room ends, the playhead finishes the bar.
-    let sweeping = performing || run.ending.is_some();
+    let sweeping = performing || run.ending.is_some() || run.audition.is_some();
     let visual = settings.visual_time(&conductor);
     for (cell, mut bg, mut border) in &mut cells {
         bg.set_if_neq(BackgroundColor(cell_view(combat, cell.0).background));
@@ -850,15 +851,13 @@ fn draw_staff(
         bg.set_if_neq(BackgroundColor(color));
     }
     if let Ok((mut node, mut vis)) = playhead.single_mut() {
+        // staff-sounds FR-008: an audition sweeps its own measure.
+        let (slot_one, end) = match run.audition {
+            Some(a) if !performing => (a.first, a.end(run.beat_seconds)),
+            _ => (run.encounter.slot_time(1), run.encounter.measure_end()),
+        };
         let x = sweeping
-            .then(|| {
-                playhead_x(
-                    run.encounter.slot_time(1),
-                    run.encounter.measure_end(),
-                    run.beat_seconds / 2.0,
-                    visual,
-                )
-            })
+            .then(|| playhead_x(slot_one, end, run.beat_seconds / 2.0, visual))
             .flatten();
         match x {
             Some(x) => {
@@ -1085,6 +1084,11 @@ fn draw_side(
         vec![
             "COMPOSE".to_string(),
             "Place cards, then Enter.".to_string(),
+            if run.audition.is_some() {
+                "Listening... (Space stops)".to_string()
+            } else {
+                "Space: hear it first.".to_string()
+            },
         ]
     } else {
         vec!["PERFORM".to_string(), "J: your notes  F: parry".to_string()]

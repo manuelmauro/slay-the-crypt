@@ -1,5 +1,6 @@
-//! The demo song and the calibration click, synthesised at startup as WAV
-//! data (procedural-placeholder-assets). Every beat's first sample is its
+//! The demo song in two parts, the calibration click and the staff's
+//! one-shot sounds, synthesised at startup as WAV data
+//! (procedural-placeholder-assets, staff-sounds). Every beat's first sample is its
 //! onset, so song time and the beat grid agree exactly.
 
 use std::f32::consts::TAU;
@@ -8,8 +9,12 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use crypt_core::content::{BEATS_PER_MEASURE, TEMPOS, beat_seconds};
 
+use bevy::audio::{AudioSinkPlayback, Volume};
+use crypt_core::combat::Phase;
+
 use crate::conductor::{Music, Settings};
-use crate::run::AppState;
+use crate::run::{AppState, RunState};
+use crate::sfx::{PlaySfx, Sfx};
 
 pub const SAMPLE_RATE: u32 = 44_100;
 /// The song loops every eight measures (beat-and-timing FR-004).
@@ -30,12 +35,22 @@ pub fn click_seconds(bpm: u32) -> f64 {
     f64::from(BEATS_PER_MEASURE) * beat_seconds(bpm)
 }
 
-/// The song and the click at each tempo.
+/// The song's two parts and the click at each tempo, and the staff's
+/// one-shot sounds.
 #[derive(Resource)]
 pub struct Tracks {
-    songs: Vec<(u32, Handle<AudioSource>)>,
+    kits: Vec<(u32, Handle<AudioSource>)>,
+    bands: Vec<(u32, Handle<AudioSource>)>,
     clicks: Vec<(u32, Handle<AudioSource>)>,
+    shots: Vec<(Sfx, Handle<AudioSource>)>,
 }
+
+/// Marks the entity playing the song's kit (staff-sounds FR-006).
+#[derive(Component)]
+pub struct Kit;
+
+/// The kit's volume during a performance or an audition (staff-sounds FR-007).
+pub const DUCKED: f32 = 0.3;
 
 impl Tracks {
     fn at(tracks: &[(u32, Handle<AudioSource>)], bpm: u32) -> Handle<AudioSource> {
@@ -53,17 +68,56 @@ impl Plugin for SynthPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PreStartup, synthesise)
             .add_systems(OnEnter(AppState::Run), play_song)
-            .add_systems(OnEnter(AppState::Calibration), play_click);
+            .add_systems(OnEnter(AppState::Calibration), play_click)
+            .add_systems(
+                Update,
+                (play_sfx, duck_kit.run_if(resource_exists::<RunState>))
+                    .run_if(in_state(AppState::Run)),
+            );
     }
 }
 
+/// The band drives the song clock; the kit loops with it (staff-sounds FR-006).
 fn play_song(mut commands: Commands, tracks: Res<Tracks>, settings: Res<Settings>) {
     commands.spawn((
-        AudioPlayer(Tracks::at(&tracks.songs, settings.tempo)),
+        AudioPlayer(Tracks::at(&tracks.bands, settings.tempo)),
         PlaybackSettings::LOOP,
         Music,
         DespawnOnExit(AppState::Run),
     ));
+    commands.spawn((
+        AudioPlayer(Tracks::at(&tracks.kits, settings.tempo)),
+        PlaybackSettings::LOOP,
+        Kit,
+        DespawnOnExit(AppState::Run),
+    ));
+}
+
+fn play_sfx(mut commands: Commands, mut cues: MessageReader<PlaySfx>, tracks: Res<Tracks>) {
+    for cue in cues.read() {
+        if let Some((_, shot)) = tracks.shots.iter().find(|(s, _)| *s == cue.sfx) {
+            commands.spawn((
+                AudioPlayer(shot.clone()),
+                PlaybackSettings::DESPAWN.with_volume(Volume::Linear(cue.volume)),
+                DespawnOnExit(AppState::Run),
+            ));
+        }
+    }
+}
+
+/// Whether the kit steps back: during a performance, from its count-in to
+/// the end of its measure, and during an audition (staff-sounds FR-007, FR-008).
+pub fn kit_ducked(run: &RunState) -> bool {
+    run.combat().phase() == Phase::Performing || run.audition.is_some()
+}
+
+fn duck_kit(run: Res<RunState>, mut kits: Query<&mut AudioSink, With<Kit>>) {
+    let volume = Volume::Linear(if kit_ducked(&run) { DUCKED } else { 1.0 });
+    for mut sink in &mut kits {
+        if sink.volume() != volume {
+            sink.set_volume(volume);
+        }
+    }
 }
 
 fn play_click(mut commands: Commands, tracks: Res<Tracks>, settings: Res<Settings>) {
@@ -81,9 +135,16 @@ fn synthesise(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) 
             bytes: Arc::from(wav(&samples)),
         })
     };
-    let songs = TEMPOS.map(|bpm| (bpm, add(song(bpm)))).into();
+    let kits = TEMPOS.map(|bpm| (bpm, add(kit(bpm)))).into();
+    let bands = TEMPOS.map(|bpm| (bpm, add(band(bpm)))).into();
     let clicks = TEMPOS.map(|bpm| (bpm, add(click(bpm)))).into();
-    commands.insert_resource(Tracks { songs, clicks });
+    let shots = Sfx::ALL.map(|s| (s, add(one_shot(s)))).into();
+    commands.insert_resource(Tracks {
+        kits,
+        bands,
+        clicks,
+        shots,
+    });
 }
 
 /// 16-bit mono PCM WAV.
@@ -183,9 +244,33 @@ fn note(freq: f32, len: f32, gain: f32, square: bool) -> impl Iterator<Item = f3
 }
 
 /// Eight measures in A minor at `bpm`: Am, F, C, G, twice.
+/// The whole song, kit and band together.
+#[cfg(test)]
 pub fn song(bpm: u32) -> Vec<f32> {
+    let (kit, band) = song_parts(bpm);
+    kit.iter().zip(&band).map(|(k, b)| master(k + b)).collect()
+}
+
+/// The song's kick and snare (staff-sounds FR-006).
+pub fn kit(bpm: u32) -> Vec<f32> {
+    song_parts(bpm).0.into_iter().map(master).collect()
+}
+
+/// The song's bass, melody and hi-hats (staff-sounds FR-006).
+pub fn band(bpm: u32) -> Vec<f32> {
+    song_parts(bpm).1.into_iter().map(master).collect()
+}
+
+/// Soft saturation and level for a finished track.
+fn master(s: f32) -> f32 {
+    s.tanh() * 0.8
+}
+
+/// The two parts of the song, before mastering: the kit and the band.
+fn song_parts(bpm: u32) -> (Vec<f32>, Vec<f32>) {
     let beat_len = beat_samples(bpm);
     let beats = (SONG_MEASURES * BEATS_PER_MEASURE) as usize;
+    let mut kit = vec![0.0f32; beats * beat_len];
     let mut buf = vec![0.0f32; beats * beat_len];
     let mut noise = Noise(0x1234_5678);
     let eighth = beat_len / 2;
@@ -204,13 +289,13 @@ pub fn song(bpm: u32) -> Vec<f32> {
         let root = roots[chord];
         if in_measure.is_multiple_of(2) {
             add(
-                &mut buf,
+                &mut kit,
                 start,
                 kick(if in_measure == 0 { 0.9 } else { 0.7 }),
             );
         } else {
             let s = snare(&mut noise, 0.35);
-            add(&mut buf, start, s.into_iter());
+            add(&mut kit, start, s.into_iter());
         }
         for half in 0..2 {
             let h = hat(&mut noise, if half == 1 { 0.22 } else { 0.12 });
@@ -234,10 +319,98 @@ pub fn song(bpm: u32) -> Vec<f32> {
             );
         }
     }
-    for s in &mut buf {
-        *s = s.tanh() * 0.8;
+    (kit, buf)
+}
+
+/// A one-shot sound of the staff (staff-sounds FR-001..FR-005).
+pub fn one_shot(sfx: Sfx) -> Vec<f32> {
+    let mut noise = Noise(0x5eed_0001);
+    match sfx {
+        Sfx::Rim => (0..samples(0.07))
+            .map(|n| {
+                let t = seconds(n);
+                ((TAU * 1700.0 * t).sin() * 0.7 + noise.next() * 0.3) * (-t * 70.0).exp() * 0.8
+            })
+            .collect(),
+        Sfx::HiHat => hat(&mut noise, 0.45),
+        Sfx::Kick => kick(1.0).collect(),
+        Sfx::Snare => snare(&mut noise, 0.55),
+        Sfx::TomHigh => tom(230.0, 160.0),
+        Sfx::TomLow => tom(150.0, 100.0),
+        Sfx::Thud => (0..samples(0.16))
+            .map(|n| {
+                let t = seconds(n);
+                ((TAU * 70.0 * t).sin() * 0.8 + noise.next() * 0.1) * (-t * 28.0).exp() * 0.5
+            })
+            .collect(),
+        Sfx::Crash => {
+            let mut last = 0.0;
+            (0..samples(1.2))
+                .map(|n| {
+                    let x = noise.next();
+                    let high = x - last * 0.6;
+                    last = x;
+                    high * (-seconds(n) * 3.5).exp() * 0.3
+                })
+                .collect()
+        }
+        Sfx::Clang => (0..samples(0.5))
+            .map(|n| {
+                let t = seconds(n);
+                [800.0, 1130.0, 1590.0, 2210.0]
+                    .iter()
+                    .map(|f| (TAU * f * t).sin())
+                    .sum::<f32>()
+                    * (-t * 9.0).exp()
+                    * 0.18
+            })
+            .collect(),
+        Sfx::Screech => sweep(&mut noise, 0.16, |t| 900.0 + 15_000.0 * t, 18.0, 0.0),
+        Sfx::Crack => sweep(&mut noise, 0.12, |t| 300.0 - 1500.0 * t, 30.0, 0.5),
+        Sfx::Squelch => sweep(
+            &mut noise,
+            0.22,
+            |t| 140.0 + 60.0 * (TAU * 30.0 * t).sin(),
+            12.0,
+            0.5,
+        ),
     }
-    buf
+}
+
+fn samples(seconds: f32) -> usize {
+    (seconds * SAMPLE_RATE as f32) as usize
+}
+
+/// A tom: a sine falling from `high` to `low` Hz.
+fn tom(high: f32, low: f32) -> Vec<f32> {
+    let mut phase = 0.0f32;
+    (0..samples(0.3))
+        .map(|n| {
+            let t = seconds(n);
+            let freq = low + (high - low) * (-t * 20.0).exp();
+            phase += TAU * freq / SAMPLE_RATE as f32;
+            phase.sin() * (-t * 10.0).exp() * 0.8
+        })
+        .collect()
+}
+
+/// A square wave following `freq` over time, mixed with `grit` of noise.
+fn sweep(
+    noise: &mut Noise,
+    len: f32,
+    freq: impl Fn(f32) -> f32,
+    decay: f32,
+    grit: f32,
+) -> Vec<f32> {
+    let mut phase = 0.0f32;
+    (0..samples(len))
+        .map(|n| {
+            let t = seconds(n);
+            phase += TAU * freq(t) / SAMPLE_RATE as f32;
+            let tone = if phase.sin() >= 0.0 { 1.0 } else { -1.0 };
+            (tone * (1.0 - grit) + noise.next() * grit) * (-t * decay).exp() * 0.35
+        })
+        .collect()
 }
 
 /// One measure of clicks at `bpm`, the downbeat higher (beat-and-timing FR-011).
@@ -286,11 +459,39 @@ mod tests {
     }
 
     #[test]
+    fn the_kit_and_band_are_the_song_in_two_parts() {
+        for bpm in TEMPOS {
+            let (kit, band) = song_parts(bpm);
+            assert_eq!(kit.len(), band.len());
+            assert_eq!(kit.len(), song(bpm).len());
+            assert!(kit.iter().any(|s| *s != 0.0) && band.iter().any(|s| *s != 0.0));
+        }
+        let (k, b) = (kit(80), band(80));
+        assert!(k.iter().chain(&b).all(|s| s.abs() <= 1.0));
+    }
+
+    #[test]
+    fn every_one_shot_is_short_distinct_and_in_range() {
+        let shots: Vec<Vec<f32>> = Sfx::ALL.iter().map(|&s| one_shot(s)).collect();
+        for (sfx, shot) in Sfx::ALL.iter().zip(&shots) {
+            assert!(!shot.is_empty(), "{sfx:?}");
+            assert!(shot.len() <= samples(1.2), "{sfx:?}");
+            assert!(shot.iter().all(|s| s.abs() <= 1.0), "{sfx:?}");
+        }
+        for i in 0..shots.len() {
+            for j in i + 1..shots.len() {
+                assert_ne!(shots[i], shots[j], "{:?} {:?}", Sfx::ALL[i], Sfx::ALL[j]);
+            }
+        }
+    }
+
+    #[test]
     fn every_beat_starts_with_its_onset() {
         // The sample right after each beat's start is louder than the quiet
-        // just before it, so the beat is where the ear hears it.
+        // just before it, so the beat is where the ear hears it. The kit
+        // carries every beat on its own.
         let bpm = 80;
-        let song = song(bpm);
+        let song = kit(bpm);
         for beat in 1..32 {
             let start = beat * beat_samples(bpm);
             let before: f32 = song[start - 200..start - 50].iter().map(|s| s.abs()).sum();
