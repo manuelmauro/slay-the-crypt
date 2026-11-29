@@ -23,15 +23,15 @@ pub enum Move {
 }
 
 // basement-enemies FR-001..FR-003.
-pub const BAT_HP: u32 = 4;
+pub const BAT_HP: u32 = 6;
 pub const BAT_DAMAGE: u32 = 2;
-pub const SKELETON_HP: u32 = 8;
+pub const SKELETON_HP: u32 = 14;
 pub const SKELETON_DAMAGE: u32 = 5;
-pub const SLIME_HP: u32 = 6;
+pub const SLIME_HP: u32 = 20;
 pub const SPLAT_DAMAGE: u32 = 4;
-/// The slots of the Bat's Swoop, turn by turn (basement-enemies FR-001).
-const BAT_SWOOPS: [u8; 2] = [3, 6];
-/// The slot of the Slime's SPLAT, on every other turn (basement-enemies FR-003).
+/// The slots of the Bat's Swoops, round by round (basement-enemies FR-001).
+const BAT_SWOOPS: [[u8; 2]; 2] = [[2, 6], [1, 5]];
+/// The slot of the Slime's SPLAT, on every other round (basement-enemies FR-003).
 const SPLAT_SLOT: u8 = 7;
 
 impl EnemyKind {
@@ -80,12 +80,12 @@ impl Move {
 }
 
 /// An enemy placed in a room (basement-encounters). `phase` is the step of
-/// its plan it uses on turn 1; `slot` is where a Skeleton strikes.
+/// its plan it uses in round 1; `slots` are where a Skeleton strikes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EnemySpec {
     pub kind: EnemyKind,
     pub phase: usize,
-    pub slot: u8,
+    pub slots: [u8; 2],
 }
 
 impl EnemySpec {
@@ -93,15 +93,15 @@ impl EnemySpec {
         EnemySpec {
             kind: EnemyKind::Bat,
             phase,
-            slot: 0,
+            slots: [0, 0],
         }
     }
 
-    pub const fn skeleton(slot: u8) -> Self {
+    pub const fn skeleton(slots: [u8; 2]) -> Self {
         EnemySpec {
             kind: EnemyKind::Skeleton,
             phase: 0,
-            slot,
+            slots,
         }
     }
 
@@ -109,7 +109,7 @@ impl EnemySpec {
         EnemySpec {
             kind: EnemyKind::GreenSlime,
             phase,
-            slot: 0,
+            slots: [0, 0],
         }
     }
 }
@@ -124,10 +124,10 @@ pub struct Enemy {
     pub id: EnemyId,
     pub kind: EnemyKind,
     pub hp: u32,
-    /// Its phase plus the turns that have passed: the step of its plan.
+    /// Its phase plus the rounds that have passed: the step of its plan.
     step: usize,
-    slot: u8,
-    /// Staggered this measure (drummer-starter-deck FR-002).
+    slots: [u8; 2],
+    /// Staggered this round (drummer-starter-deck FR-002).
     pub staggered: bool,
 }
 
@@ -138,28 +138,30 @@ impl Enemy {
             kind: spec.kind,
             hp: spec.kind.max_hp(),
             step: spec.phase,
-            slot: spec.slot,
+            slots: spec.slots,
             staggered: false,
         }
     }
 
-    /// The notes it writes on the staff this turn (basement-enemies).
+    /// The notes it writes on the timeline this round (basement-enemies).
     pub fn notes(&self) -> Vec<(u8, Move)> {
         match self.kind {
-            EnemyKind::Bat => vec![(BAT_SWOOPS[self.step % 2], Move::Swoop)],
-            EnemyKind::Skeleton => vec![(self.slot, Move::Strike)],
+            EnemyKind::Bat => BAT_SWOOPS[self.step % 2]
+                .map(|slot| (slot, Move::Swoop))
+                .into(),
+            EnemyKind::Skeleton => self.slots.map(|slot| (slot, Move::Strike)).into(),
             EnemyKind::GreenSlime if self.step % 2 == 1 => vec![(SPLAT_SLOT, Move::Splat)],
             _ => Vec::new(),
         }
     }
 
-    /// Whether it is a Slime winding up this turn.
+    /// Whether it is a Slime winding up this round.
     pub fn winding_up(&self) -> bool {
         self.kind == EnemyKind::GreenSlime && self.notes().is_empty()
     }
 
-    /// Moves its plan on to the next turn.
-    pub fn next_turn(&mut self) {
+    /// Moves its plan on to the next round.
+    pub fn next_round(&mut self) {
         self.step += 1;
         self.staggered = false;
     }
@@ -169,32 +171,37 @@ impl Enemy {
 mod tests {
     use super::*;
 
-    fn plan(spec: EnemySpec, turns: usize) -> Vec<Vec<(u8, Move)>> {
+    fn plan(spec: EnemySpec, rounds: usize) -> Vec<Vec<(u8, Move)>> {
         let mut e = Enemy::new(EnemyId(0), spec);
-        (0..turns)
+        (0..rounds)
             .map(|_| {
                 let notes = e.notes();
-                e.next_turn();
+                e.next_round();
                 notes
             })
             .collect()
     }
 
     #[test]
-    fn the_bat_alternates_its_swoop_between_slots_three_and_six() {
+    fn the_bat_alternates_its_swoops_between_two_and_six_and_one_and_five() {
         use Move::Swoop;
         assert_eq!(
             plan(EnemySpec::bat(0), 3),
-            [vec![(3, Swoop)], vec![(6, Swoop)], vec![(3, Swoop)]]
+            [
+                vec![(2, Swoop), (6, Swoop)],
+                vec![(1, Swoop), (5, Swoop)],
+                vec![(2, Swoop), (6, Swoop)]
+            ]
         );
-        assert_eq!(plan(EnemySpec::bat(1), 1), [vec![(6, Swoop)]]);
+        assert_eq!(plan(EnemySpec::bat(1), 1), [vec![(1, Swoop), (5, Swoop)]]);
     }
 
     #[test]
-    fn the_skeleton_strikes_on_its_slot_every_turn() {
+    fn the_skeleton_strikes_on_its_two_slots_every_round() {
+        let strikes = vec![(4, Move::Strike), (8, Move::Strike)];
         assert_eq!(
-            plan(EnemySpec::skeleton(5), 2),
-            [vec![(5, Move::Strike)], vec![(5, Move::Strike)]]
+            plan(EnemySpec::skeleton([4, 8]), 2),
+            [strikes.clone(), strikes]
         );
     }
 
@@ -203,17 +210,17 @@ mod tests {
         let mut slime = Enemy::new(EnemyId(0), EnemySpec::slime(0));
         assert!(slime.winding_up());
         assert!(slime.notes().is_empty());
-        slime.next_turn();
+        slime.next_round();
         assert!(!slime.winding_up());
         assert_eq!(slime.notes(), [(7, Move::Splat)]);
         assert!(!Enemy::new(EnemyId(0), EnemySpec::bat(0)).winding_up());
     }
 
     #[test]
-    fn a_stagger_lasts_until_the_next_turn() {
-        let mut e = Enemy::new(EnemyId(0), EnemySpec::skeleton(5));
+    fn a_stagger_lasts_until_the_next_round() {
+        let mut e = Enemy::new(EnemyId(0), EnemySpec::skeleton([4, 8]));
         e.staggered = true;
-        e.next_turn();
+        e.next_round();
         assert!(!e.staggered);
     }
 
@@ -233,6 +240,6 @@ mod tests {
         let table: Vec<_> = [EnemyKind::Bat, EnemyKind::Skeleton, EnemyKind::GreenSlime]
             .map(|k| (k.name(), k.max_hp()))
             .into();
-        assert_eq!(table, [("Bat", 4), ("Skeleton", 8), ("Green Slime", 6)]);
+        assert_eq!(table, [("Bat", 6), ("Skeleton", 14), ("Green Slime", 20)]);
     }
 }

@@ -24,8 +24,8 @@ impl Groove {
         u32::from(self.tier - 1)
     }
 
-    /// Settles one measure (combat FR-018). `clean` is whether every judged
-    /// note was Perfect or Good; `lost_hp` whether the player lost HP during
+    /// Settles one round (combat FR-018). `clean` is whether a card fired and
+    /// every judged slot was Perfect or Good; `lost_hp` whether the player lost HP during
     /// it, which overrides everything else.
     pub fn settle(&mut self, clean: bool, lost_hp: bool) {
         self.tier = if lost_hp {
@@ -47,7 +47,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clean_measure_raises_the_tier_up_to_four() {
+    fn a_clean_round_raises_the_tier_up_to_four() {
         let mut g = Groove::default();
         g.settle(true, false);
         assert_eq!(g.tier(), 2);
@@ -67,7 +67,7 @@ mod tests {
     }
 
     #[test]
-    fn losing_hp_resets_even_a_clean_measure() {
+    fn losing_hp_resets_even_a_clean_round() {
         let mut g = at(3);
         g.settle(true, true);
         assert_eq!(g.tier(), 1);

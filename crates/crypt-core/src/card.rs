@@ -10,7 +10,7 @@ pub enum Card {
     DrumFill,
 }
 
-/// What a card acts on (combat FR-008).
+/// What a card acts on (combat FR-010).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardKind {
     /// Deals damage; aimed at a target unless it hits every enemy.
@@ -27,8 +27,8 @@ pub const GUARD_PERFECT: u32 = 2;
 pub const KICK_DOWNBEAT_DAMAGE: u32 = 7;
 pub const KICK_OFFBEAT_DAMAGE: u32 = 3;
 pub const KICK_PERFECT: u32 = 2;
-pub const SNARE_DAMAGE: u32 = 5;
-pub const SNARE_PERFECT: u32 = 2;
+pub const SNARE_DAMAGE: u32 = 2;
+pub const SNARE_PERFECT: u32 = 1;
 pub const FILL_BONUS: u32 = 3;
 pub const FILL_BONUS_PERFECT: u32 = 5;
 
@@ -40,30 +40,14 @@ impl Card {
         }
     }
 
-    /// Whether it is aimed at one enemy (combat FR-008).
+    /// Whether it is aimed at one enemy (combat FR-010).
     pub const fn has_target(self) -> bool {
         matches!(self, Card::StickStrike | Card::KickDrum)
     }
 
-    /// Its pattern: one entry per slot it covers, `true` for a note
-    /// (drummer-starter-deck FR-001).
-    pub const fn pattern(self) -> &'static [bool] {
-        match self {
-            Card::StickStrike => &[true],
-            Card::GuardRoll | Card::KickDrum => &[true, false],
-            Card::SnareRoll => &[true, true, true, true],
-            Card::DrumFill => &[true, true],
-        }
-    }
-
-    /// How many slots it covers.
-    pub const fn length(self) -> u8 {
-        self.pattern().len() as u8
-    }
-
-    /// Whether it must start on a beat: slot 1, 3, 5 or 7
+    /// Whether it deals more on a downbeat: slot 1 or 5
     /// (drummer-starter-deck FR-002).
-    pub const fn starts_on_a_beat(self) -> bool {
+    pub const fn wants_a_downbeat(self) -> bool {
         matches!(self, Card::KickDrum)
     }
 
@@ -82,18 +66,10 @@ impl Card {
         match self {
             Card::StickStrike => "4 dmg. Perfect +2",
             Card::GuardRoll => "4 block. Perfect +2",
-            Card::KickDrum => "On 1: 7 + stagger. Else 3",
-            Card::SnareRoll => "5 dmg to every enemy",
+            Card::KickDrum => "On 1 or 5: 7+stagger, else 3",
+            Card::SnareRoll => "2 dmg to every enemy",
             Card::DrumFill => "Evade. Next attack +3",
         }
-    }
-
-    /// The pattern written as in the PRD, `x` for a note and `.` for a rest.
-    pub fn pattern_text(self) -> String {
-        self.pattern()
-            .iter()
-            .map(|&note| if note { 'x' } else { '.' })
-            .collect()
     }
 }
 
@@ -126,23 +102,8 @@ mod tests {
     }
 
     #[test]
-    fn lengths_and_patterns_match_the_deck_table() {
-        let table: Vec<_> = ALL.map(|c| (c.length(), c.pattern_text())).into();
-        assert_eq!(
-            table,
-            [
-                (1, "x".to_string()),
-                (2, "x.".to_string()),
-                (2, "x.".to_string()),
-                (4, "xxxx".to_string()),
-                (2, "xx".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn only_kick_drum_must_start_on_a_beat() {
-        let rule: Vec<_> = ALL.map(Card::starts_on_a_beat).into();
+    fn only_kick_drum_wants_a_downbeat() {
+        let rule: Vec<_> = ALL.map(Card::wants_a_downbeat).into();
         assert_eq!(rule, [false, false, true, false, false]);
     }
 
@@ -174,8 +135,8 @@ mod tests {
             [
                 "4 dmg. Perfect +2",
                 "4 block. Perfect +2",
-                "On 1: 7 + stagger. Else 3",
-                "5 dmg to every enemy",
+                "On 1 or 5: 7+stagger, else 3",
+                "2 dmg to every enemy",
                 "Evade. Next attack +3",
             ]
         );

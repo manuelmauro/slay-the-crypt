@@ -13,8 +13,12 @@ pub fn beat_seconds(bpm: u32) -> f64 {
     60.0 / f64::from(bpm)
 }
 
-/// Beats in a measure (4/4, beat-and-timing FR-001).
+/// Beats in a bar (4/4, beat-and-timing FR-001).
 pub const BEATS_PER_MEASURE: u32 = 4;
+
+/// Bars in a round: two of preview, then two of execution (combat FR-003).
+pub const PREVIEW_BARS: u32 = 2;
+pub const EXECUTION_BARS: u32 = 2;
 
 /// The player's maximum and starting HP (combat FR-002, demo FR-004).
 pub const PLAYER_MAX_HP: u32 = 30;
@@ -27,8 +31,7 @@ pub const MAX_ENEMIES: usize = 3;
 pub struct Room {
     pub name: &'static str,
     pub base_gold: u32,
-    /// The row, left to right, which is also the order they act in
-    /// (combat FR-001, FR-006).
+    /// The row, left to right (combat FR-001).
     pub enemies: Vec<EnemySpec>,
 }
 
@@ -39,7 +42,7 @@ pub fn room_1() -> Room {
         base_gold: 10,
         enemies: vec![
             EnemySpec::bat(0),
-            EnemySpec::skeleton(5),
+            EnemySpec::skeleton([4, 8]),
             EnemySpec::slime(0),
         ],
     }
@@ -50,7 +53,7 @@ pub fn room_2() -> Room {
     Room {
         name: "The Basement - Room 2",
         base_gold: 15,
-        enemies: vec![EnemySpec::skeleton(3), EnemySpec::skeleton(7)],
+        enemies: vec![EnemySpec::skeleton([2, 6]), EnemySpec::skeleton([4, 8])],
     }
 }
 
@@ -64,13 +67,13 @@ mod tests {
     use super::*;
     use crate::enemy::{Enemy, EnemyId, EnemyKind, Move};
 
-    /// The notes an enemy placed by `spec` writes on each of its first turns.
-    fn notes(spec: EnemySpec, turns: usize) -> Vec<Vec<(u8, Move)>> {
+    /// The notes an enemy placed by `spec` writes in each of its first rounds.
+    fn notes(spec: EnemySpec, rounds: usize) -> Vec<Vec<(u8, Move)>> {
         let mut e = Enemy::new(EnemyId(0), spec);
-        (0..turns)
+        (0..rounds)
             .map(|_| {
                 let n = e.notes();
-                e.next_turn();
+                e.next_round();
                 n
             })
             .collect()
@@ -93,17 +96,57 @@ mod tests {
             kinds,
             [EnemyKind::Bat, EnemyKind::Skeleton, EnemyKind::GreenSlime]
         );
-        assert_eq!(notes(r.enemies[0], 1), [vec![(3, Move::Swoop)]]);
-        assert_eq!(notes(r.enemies[1], 1), [vec![(5, Move::Strike)]]);
+        assert_eq!(
+            notes(r.enemies[0], 1),
+            [vec![(2, Move::Swoop), (6, Move::Swoop)]]
+        );
+        assert_eq!(
+            notes(r.enemies[1], 1),
+            [vec![(4, Move::Strike), (8, Move::Strike)]]
+        );
         assert_eq!(notes(r.enemies[2], 2), [vec![], vec![(7, Move::Splat)]]);
     }
 
     #[test]
-    fn room_2_skeletons_strike_on_beats_two_and_four() {
+    fn room_2_skeletons_strike_on_every_even_slot() {
         let r = room_2();
         assert_eq!(r.base_gold, 15);
-        assert_eq!(notes(r.enemies[0], 1), [vec![(3, Move::Strike)]]);
-        assert_eq!(notes(r.enemies[1], 1), [vec![(7, Move::Strike)]]);
+        assert_eq!(
+            notes(r.enemies[0], 1),
+            [vec![(2, Move::Strike), (6, Move::Strike)]]
+        );
+        assert_eq!(
+            notes(r.enemies[1], 1),
+            [vec![(4, Move::Strike), (8, Move::Strike)]]
+        );
+    }
+
+    #[test]
+    fn a_round_is_two_preview_bars_then_two_execution_bars() {
+        assert_eq!((PREVIEW_BARS, EXECUTION_BARS), (2, 2));
+    }
+
+    #[test]
+    fn no_two_enemy_notes_share_a_slot_in_either_room() {
+        for room in run_rooms() {
+            let mut enemies: Vec<Enemy> = room
+                .enemies
+                .iter()
+                .enumerate()
+                .map(|(i, &s)| Enemy::new(EnemyId(i), s))
+                .collect();
+            for _ in 0..4 {
+                let mut slots: Vec<u8> = enemies
+                    .iter()
+                    .flat_map(|e| e.notes().into_iter().map(|(s, _)| s))
+                    .collect();
+                let n = slots.len();
+                slots.sort();
+                slots.dedup();
+                assert_eq!(slots.len(), n, "{}", room.name);
+                enemies.iter_mut().for_each(Enemy::next_round);
+            }
+        }
     }
 
     #[test]
