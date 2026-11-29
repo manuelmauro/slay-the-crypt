@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Basement Enemies
-description: 'The Bat, Skeleton and Green Slime: their HP, their looping beat patterns and the telegraphs that show them.'
+description: 'The Bat, Skeleton and Green Slime: their HP, the notes each writes on the staff every turn, and how each reacts to the player''s composition.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -21,59 +21,61 @@ Draft
 
 ## Problem
 
-Enemies are what make the beat matter. Each enemy should loop a visible pattern
-in time with the music, so a player can learn it, read it from its telegraph,
-and answer it with the right card on the right beat. Each Basement enemy
-teaches one rhythm skill: the Bat teaches waiting for an opening, the Skeleton
-answering a wind-up on the downbeat, and the Green Slime counting the measure.
+Enemies are what make composing a puzzle and performing a test. Each enemy
+writes its notes on the staff before the player composes, so the player can
+plan around them, and each reacts to the composition in one way, so the plan
+is not just "fill the free slots". Each Basement enemy teaches one skill: the
+Bat teaches placing a hit in its opening, the Skeleton parrying and the
+downbeat Kick, and the Green Slime blocking what cannot be parried.
 
 ## Approach
 
-Every enemy has an HP total and a pattern: a loop of steps, one step per action
-beat. The pattern advances on every beat unless the enemy is staggered
-(`drummer-starter-deck` FR-002). Count-in beats do not advance it. A room gives
-each enemy its place in the row and its phase: which step of the loop it takes
-on beat 1 (`basement-encounters`).
+Every enemy has an HP total and a **plan**: a looping list of turns, each
+listing the notes it writes on the staff for that turn. The plan advances one
+step per turn. A room gives each enemy its place in the row and its phase:
+which step of the plan it uses on turn 1 (`basement-encounters`). Enemy notes
+are judged and resolved as `combat` FR-012 describes.
 
 ## Requirements
 
-- **FR-001** **Bat**, 4 HP. A four-beat loop: **Fly**, **Fly**, **Swoop**,
-  **Perch**.
-  - Fly does nothing and leaves the Bat **airborne**.
-  - Swoop deals 2 damage to the player and leaves the Bat on the ground.
-  - Perch does nothing and leaves the Bat on the ground.
-
-  The Bat starts each room airborne. While it is airborne, Attack cards played
-  at it **miss**: they are played and go to the discard pile, but deal no
-  damage and have no other effect on it. Snare Roll still hits it
-  (`drummer-starter-deck` FR-003). Because the player acts before enemies on
-  each beat, the Bat can be hit on the beat after a Swoop and the beat after a
-  Perch. Its telegraph shows its next step and whether it is airborne now.
-- **FR-002** **Skeleton**, 8 HP. A four-beat loop: **Rattle**, **Rattle**,
-  **Raise**, **Strike**. Rattle and Raise do nothing. Strike deals 5 damage to
-  the player. Its telegraph shows its next step and the number of beats until
-  its next Strike. A Kick Drum on a downbeat staggers it, pushing the Strike
-  back one beat.
-- **FR-003** **Green Slime**, 6 HP. Its four-beat loop is tied to the measure:
-  idle on beats 1 and 2, **wind-up** on beat 3, and **SPLAT** on beat 4. SPLAT
-  deals 4 damage to the player. Its telegraph shows idle, wind-up or splat and
-  the number of beats until the next SPLAT. If it is staggered it skips that
-  beat's step, but its pattern stays tied to the measure.
+- **FR-001** **Bat**, 4 HP. Its plan alternates two turns: **Swoop** on slot 3,
+  then Swoop on slot 6. A Swoop deals 2 damage and can be parried.
+  - The Bat is **airborne** throughout the measure, except on the two slots
+    right after its Swoop. An Attack card that resolves against it while it is
+    airborne **misses**: it deals no damage and has no other effect on it.
+    Snare Roll still hits it (`drummer-starter-deck` FR-003).
+  - A counter from a Perfect parry always hits it.
+- **FR-002** **Skeleton**, 8 HP. Every turn it writes one **Strike** on a slot
+  the room gives it. A Strike deals 5 damage and can be parried. A downbeat
+  Kick Drum staggers it, which can push its Strike out of the measure
+  (`drummer-starter-deck` FR-002).
+- **FR-003** **Green Slime**, 6 HP. Its plan alternates two turns: a
+  **wind-up** with no notes, then **SPLAT** on slot 7. SPLAT deals 4 damage and
+  **cannot be parried**. It is not judged: it lands at its slot's time, the
+  parry key does nothing on it, and it does not count for Groove. Block and
+  evade still work against it.
 - **FR-004** The damage an enemy deals and the damage it takes follow `combat`
-  FR-009. An enemy at 0 HP is removed at once (`combat` FR-006).
+  FR-015. An enemy at 0 HP is removed at once, with its remaining notes
+  (`combat` FR-013).
 
 ## Non-Goals
 
-- elites that mix two patterns, and bosses with phases;
-- enemies that react to the player's Groove, hand or target;
-- random enemy behaviour. Every pattern is fixed by the room, so a fight can be
+- elites that mix two plans, and bosses with phases;
+- enemies that rewrite their notes in response to the player's composition;
+- random enemy behaviour. Every plan is fixed by the room, so a fight can be
   replayed exactly.
 
 ## Success Metrics
 
-- Every enemy rule has a test, including: an Attack missing an airborne Bat
-  and hitting it on the beat after a Swoop; a Skeleton Strike delayed by a
-  stagger; a staggered Slime still splatting on beat 4 of the measure; and a
-  SPLAT absorbed by block played earlier in the measure.
-- In playtests, players avoid losing HP to at least half of SPLATs after their
-  first room.
+- Every enemy rule has a test, including: an attack that misses an airborne
+  Bat and one that lands in its two open slots; a counter on an airborne Bat;
+  a Skeleton Strike pushed out of the measure by a stagger; and a SPLAT that a
+  parry cannot reduce but block can.
+- In playtests, players place a hit in the Bat's opening by their second room.
+
+## Open Questions
+
+- Should the Skeleton's Strike move between turns, so its slot is not the same
+  every measure?
+- The Slime's SPLAT is not a note the player answers. Does it still read as
+  part of the music?

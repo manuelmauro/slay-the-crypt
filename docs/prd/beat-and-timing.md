@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Beat and Timing
-description: The music sets the beat; every beat accepts one player action graded Perfect, Good or Miss against calibrated timing windows.
+description: The music sets the beat; during a performance every note on the staff is judged Perfect, Good or Miss against calibrated timing windows.
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -22,19 +22,21 @@ Draft
 
 ## Problem
 
-The game asks the player to act on the beat, so the beat has to be exact and
-the judgement of each press has to feel fair. Timing that feels unfair is the
+The game asks the player to play each measure they compose in time, so the
+beat has to be exact and the judgement of each press has to feel fair. Timing that feels unfair is the
 fastest way to lose a player in a rhythm game. Audio output and displays both
 add latency that varies between machines, so the game cannot assume that a
 press heard and seen as "on the beat" arrives on the beat.
 
 ## Approach
 
-The music is the clock (`audio-playback-is-the-beat-clock`). Beats are
-numbered from the first measure after a count-in. Each beat has a timing
-window, takes at most one action input, and resolves exactly once: on its
-input, or as a Miss when its window closes. Two calibration offsets, one for
-input and one for visuals, absorb each machine's latency.
+The music is the clock (`audio-playback-is-the-beat-clock`), and it never
+stops during a room: it keeps looping while the player composes. Each
+performance starts on a whole measure of the song after a count-in. Every note
+on the staff has a timing window, takes at most one press of its key, and is
+judged exactly once: on its press, or as a Miss when its window closes. Two
+calibration offsets, one for input and one for visuals, absorb each machine's
+latency.
 
 ## Requirements
 
@@ -42,39 +44,42 @@ input and one for visuals, absorb each machine's latency.
 
 - **FR-001** The demo song plays at **90 BPM in 4/4**, so beats are
   666.67 ms apart. The song's data states the song time of its first beat.
-- **FR-002** Action beats are numbered from 1 within each room. Beat *n* falls
-  in measure ⌈*n*/4⌉, at position ((*n* − 1) mod 4) + 1 within that measure.
-  Position 1 is the **downbeat**. The time of every beat follows from the time
-  of beat 1 and the tempo. It is never accumulated from frame times.
-- **FR-003** A **count-in** is one measure of four beats. It plays before beat 1
-  of each room and after resuming from pause. During a count-in the screen
-  counts 4, 3, 2, 1 on its beats, telegraphs are visible, targeting works,
-  and action inputs are ignored: they are neither judged nor counted as Misses.
-  No unit acts on a count-in beat.
+- **FR-002** A performance measure starts on a downbeat of the song. Slot *s*
+  of the staff (`combat` FR-004) falls (*s* − 1) eighth notes after that
+  downbeat, so the eight slots are 333.33 ms apart. The time of every slot
+  follows from the measure's start and the tempo. It is never accumulated from
+  frame times.
+- **FR-003** When the player ends the composing phase, the **count-in** starts
+  on the song's next downbeat: one measure of four beats, then the
+  performance. During the count-in the screen counts 4, 3, 2, 1 on its beats,
+  and hit and parry presses are ignored: they are neither judged nor counted as
+  Misses. A count-in also plays when a performance resumes from pause.
 - **FR-004** The song loops seamlessly. Its loop length is a whole number of
   measures, and beat numbering continues across loops.
 
 ### Judging
 
-- **FR-005** Action inputs are the slot keys 1–4 and Space, pressed, and the
-  release of a held slot key during a charge (`combat` FR-014). Left and Right
-  choose the target (`combat` FR-005). They are never judged and never cause a
-  Miss.
-- **FR-006** Each action beat *n*, at time *tₙ*, has a **window**
-  [*tₙ* − 100 ms, *tₙ* + 100 ms], compared against calibrated input time
-  (FR-010). The first action input inside the window is that beat's input. Its
-  grade is **Perfect** if |*t* − *tₙ*| ≤ 40 ms, and otherwise **Good**. Both
-  bounds are inclusive.
-- **FR-007** Any later action input inside a window that already has an input
-  is ignored.
-- **FR-008** An action input outside every window is assigned to the beat
-  nearest in time. If that beat has not resolved yet, it resolves immediately
-  as a **Miss** and accepts no further input. If it has already resolved, the
-  input is ignored.
-- **FR-009** A beat resolves when it receives its input, or when its window
-  closes without one, in which case it is a **Miss**. Each beat resolves exactly
-  once, in order, and the game resolves the beat (`combat` FR-006) at that
-  moment.
+- **FR-005** During a performance there are two judged keys: **J** is the hit
+  key, which plays the player's notes, and **F** is the parry key, which
+  answers enemy notes (`combat` FR-010). Each key is judged only against the
+  notes it plays. No other key is judged, and keys pressed while composing are
+  never judged.
+- **FR-006** Each judged note at time *t*ₙ has a **window**
+  [*t*ₙ − 100 ms, *t*ₙ + 100 ms], compared against calibrated input time
+  (FR-010). The first press of the note's key inside the window is its input.
+  Its grade is **Perfect** if |*t* − *t*ₙ| ≤ 40 ms, and otherwise **Good**.
+  Both bounds are inclusive.
+- **FR-007** Any later press of the same key inside a window whose note has
+  already been judged is ignored.
+- **FR-008** A press outside every window of its key's notes is assigned to the
+  nearest of those notes in time. If that note has not been judged yet, it is
+  judged a **Miss** at once and accepts no further input. If it has already
+  been judged, or there is none, the press is ignored. So mashing the hit key
+  breaks the chain.
+- **FR-009** A note is judged when it receives its input, or when its window
+  closes without one, in which case it is a **Miss**. Each note is judged
+  exactly once, and the game resolves it (`combat` FR-011, FR-012) at that
+  moment. Notes are resolved in time order.
 
 ### Calibration and feedback
 
@@ -91,14 +96,15 @@ input and one for visuals, absorb each machine's latency.
   offset, from −100 to +100 ms in 5 ms steps, which shifts when beat-synced
   visuals are drawn relative to the music. A pulsing marker flashes with the
   click so the player can line them up by eye. It never changes judging.
-- **FR-013** A beat indicator pulses on every beat, including count-in beats.
-  The downbeat pulse is visibly distinct from the others.
-- **FR-014** When a beat resolves, its grade (Perfect, Good or Miss) appears
-  next to the player's HP for at least 300 ms.
+- **FR-013** A beat indicator pulses on every beat of the song, while
+  composing too. The downbeat pulse is visibly distinct from the others.
+- **FR-014** When a note is judged, its grade (Perfect, Good or Miss) appears
+  on that note on the staff for at least 300 ms.
 
 ## Non-Goals
 
-- tempo changes, swing, half-beats, and time signatures other than 4/4;
+- tempo changes, swing, notes shorter than an eighth, and time signatures
+  other than 4/4;
 - automatic latency detection, and per-device calibration profiles;
 - keeping calibration between sessions.
 
@@ -113,5 +119,6 @@ input and one for visuals, absorb each machine's latency.
 
 ## Open Questions
 
-- Should the reshuffle beat (`combat` FR-008) and charge-hold beats be
-  signalled distinctly on the beat indicator?
+- Eighth notes at 90 BPM are 333 ms apart, so two windows of ±100 ms never
+  overlap. Faster songs or shorter notes would need a rule for overlapping
+  windows.

@@ -27,12 +27,13 @@ Draft
 
 ## Problem
 
-slay-the-crypt rests on one untested idea: in a deckbuilder, **the beat is the
-energy**. The music runs constantly, the player can play one card per beat, and
-every turn becomes "decide before the next downbeat". Whether that is fun
-depends on things only a playable build can show: whether a hand, a row of
-enemies and their telegraphs can be read at 90 BPM, whether the timing feels fair, and
-whether Groove creates a real dilemma. Building the run structure, the map or
+slay-the-crypt rests on one untested idea: a deckbuilder where **each turn is
+a measure of music**. The player composes the measure by placing cards around
+the enemies' notes, then performs it in time, and how well they play decides
+what the cards do. Whether that is fun depends on things only a playable build
+can show: whether composing reads as a puzzle and not a chore, whether the
+performance feels fair and worth getting right, and whether the two halves
+feel like one game. Building the run structure, the map or
 more characters before answering that would be building on a guess.
 
 ## Approach
@@ -53,31 +54,27 @@ screen, a calibration screen and a victory or defeat screen, and nothing else.
 - **FR-003** **Start** begins a run. A run is room 1 and then room 2 of
   `basement-encounters`, in that order.
 - **FR-004** At the start of each room, the player's deck is rebuilt from the
-  full starter deck and shuffled, the hand is drawn (`combat` FR-004), block is
-  0, Groove is ×1, and the room's count-in plays (`beat-and-timing` FR-003).
+  full starter deck and shuffled (`combat` FR-005), block is 0, Groove is ×1,
+  and the first turn's composing phase begins.
   HP is 30 at the start of room 1 and carries over unchanged into room 2.
-- **FR-005** When room 1 is cleared, room 2 starts as soon as the beat on
-  which it was cleared has resolved. The music keeps playing, and room 2 opens
-  with its own count-in on the next whole measure of the song, so that room
-  downbeats stay on the music's downbeats.
-- **FR-006** When room 2 is cleared, the victory screen shows: beats taken in
+- **FR-005** When room 1 is cleared, room 2 starts at once, in its first
+  composing phase. The music keeps playing throughout.
+- **FR-006** When room 2 is cleared, the victory screen shows: turns taken in
   each room, HP remaining, total gold, and the number of Perfect, Good and Miss
   grades over the whole run. From there the player returns to the title screen.
 - **FR-007** When the player's HP reaches 0, the run ends immediately and the
-  defeat screen shows the same statistics as FR-006, counted up to that beat.
+  defeat screen shows the same statistics as FR-006, counted up to that note.
   It offers **Retry**, which starts a new run from room 1, and **Title**.
-- **FR-008** Pressing Escape during a room pauses it. The music and the beat
-  clock stop, and no beat resolves while paused. Resuming plays a one-measure
-  count-in (`beat-and-timing` FR-003) before the next beat. The next beat moves
-  by whole measures, so room downbeats stay on the music's downbeats. A charge
-  in progress (`combat` FR-014) survives the pause only if its key is still
-  held on resume; otherwise it is lost.
+- **FR-008** Pressing Escape during a room pauses it. The music and the clock
+  stop, and nothing is judged while paused. Pausing while composing changes
+  nothing else. Resuming a performance plays a one-measure count-in
+  (`beat-and-timing` FR-003), and the rest of the measure moves by whole
+  measures, so every unjudged note keeps its slot.
 - **FR-009** During a room, all of the following are visible at once without
-  scrolling, in a 1280×720 window: the row of enemies with the target
-  highlighted, every enemy's telegraph and HP, the four hand slots with their
-  key labels (1–4), the player's HP, block and evade, the Groove tier
-  and streak progress, gold, the current beat within the measure, and the grade
-  of the last beat.
+  scrolling, in a 1280×720 window: the row of enemies with their HP and state,
+  the staff with every note, rest and placed card, the hand with each card's
+  key, the player's HP, block and evade, the Groove tier, gold, the current
+  beat within the measure, and the grade of each judged note.
 - **FR-010** Every card and enemy action is identified by an icon. Card text is
   at most one short line.
 
@@ -92,7 +89,7 @@ These ideas are part of the game's direction but are out of the demo:
 - bosses, elites and tempo changes between fight phases;
 - the song-length timer and its Encore phase (the song loops for as long as a
   room lasts);
-- offbeat or syncopation cards, combo chains and Rest cards;
+- syncopation cards, combo effects beyond the chain, and Rest cards;
 - adaptive music layers driven by Groove;
 - meta-progression and unlocks;
 - the turn-based accessibility mode with no timing requirement;
@@ -103,7 +100,7 @@ These ideas are part of the game's direction but are out of the demo:
 ## Success Metrics
 
 - The acceptance playthrough of room 1 (`basement-encounters` FR-004)
-  passes as an automated test, beat for beat.
+  passes as an automated test, note for note.
 - At least five playtesters each clear room 1 within three attempts after
   calibrating.
 - No more than one of those five reports that the timing felt unfair after
@@ -116,5 +113,3 @@ These ideas are part of the game's direction but are out of the demo:
 - Is two rooms enough to judge the core loop, or does the demo need a third
   room that combines all three enemies?
 - Should a defeat in room 2 offer a retry of room 2 alone?
-- Gold has no use in the demo. Is showing it enough to make Groove matter, or
-  does Groove need a visible effect inside the fight?

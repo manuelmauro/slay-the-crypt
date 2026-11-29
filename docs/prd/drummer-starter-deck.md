@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Drummer Starter Deck
-description: The ten-card starter deck the Drummer plays in the demo, with exact effects and Perfect bonuses.
+description: The ten-card starter deck the Drummer composes with in the demo, with each card's length on the staff, its note pattern, its placement rule, its effect and its Perfect bonus.
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -22,43 +22,48 @@ Draft
 ## Problem
 
 The demo needs one starter deck that teaches the core loop. Most of it should
-be basic hits and blocks, plus one card for each rhythm skill the demo wants
-to teach: counting the measure, committing to a charge, and setting up a hit.
+be basic hits and blocks. The rest should each teach one composing skill:
+landing on the downbeat, finding room for a long pattern, and setting up the
+next hit. A stronger card should also be harder to play, so that the
+performance never becomes a formality.
 
 ## Approach
 
 The Drummer is the beginner's character, with a simple, steady deck built
 around downbeats and big hits. The deck has ten cards in five designs. Each
-design has one exact effect and one Perfect bonus.
+design has a length on the staff, a note pattern, an effect and a Perfect
+bonus. In the patterns below, `x` is a note and `.` is a rest, one character
+per slot.
 
 ## Requirements
 
 - **FR-001** The starter deck holds exactly these cards:
 
-  | Card         | Copies | Type           | Effect                                                                                                    | Perfect bonus     |
-  |--------------|--------|----------------|-----------------------------------------------------------------------------------------------------------|-------------------|
-  | Stick Strike | 4      | Attack         | Deal 4 damage to the target.                                                                              | +2 damage         |
-  | Guard Roll   | 3      | Skill          | Gain 4 block.                                                                                             | +2 block          |
-  | Kick Drum    | 1      | Attack         | On a downbeat: deal 7 damage to the target and stagger it. On any other beat: deal 3 damage to the target. | +2 damage         |
-  | Snare Roll   | 1      | Attack, Charge | Deal 5 damage to every enemy.                                                                             | +2 damage on each |
-  | Drum Fill    | 1      | Skill          | Gain evade. Your next Attack this measure deals +3 damage.                                                | +5 instead of +3  |
+  | Card         | Copies | Type   | Length | Pattern | Placement rule      | Effect                                                                                                   | Perfect bonus      |
+  |--------------|--------|--------|--------|---------|---------------------|----------------------------------------------------------------------------------------------------------|--------------------|
+  | Stick Strike | 4      | Attack | 1      | `x`     | none                | Deal 4 damage to the target.                                                                             | +2 damage          |
+  | Guard Roll   | 3      | Skill  | 2      | `x.`    | none                | Gain 4 block.                                                                                            | +2 block           |
+  | Kick Drum    | 1      | Attack | 2      | `x.`    | starts on a beat    | Starting on the downbeat: deal 7 damage to the target and stagger it. Otherwise: deal 3 damage.          | +2 damage          |
+  | Snare Roll   | 1      | Attack | 4      | `xxxx`  | none                | Deal 5 damage to every enemy.                                                                            | +2 damage on each  |
+  | Drum Fill    | 1      | Skill  | 2      | `xx`    | none                | Gain evade. Your next Attack this measure deals +3 damage.                                               | +5 instead of +3   |
 
-- **FR-002** **Kick Drum.** Whether it is a downbeat depends on the beat that
-  plays the card (`beat-and-timing` FR-002). A **staggered** enemy skips its
-  action on this beat's enemy step (`combat` FR-006 step 3), and its pattern
-  does not advance, so everything it was going to do happens one beat later.
-  The stagger only happens if the target survives the damage.
+- **FR-002** **Kick Drum.** "Starts on a beat" means slot 1, 3, 5 or 7. A
+  **staggered** enemy's remaining notes this measure each move one beat (two
+  slots) later. A note that would move past slot 8, or onto a slot that already
+  holds a note, is removed instead. The stagger only happens if the target
+  survives the damage.
 - **FR-003** **Snare Roll.** It hits every living enemy once, airborne ones
-  included (`basement-enemies` FR-001). The charge rules are `combat` FR-014.
-- **FR-004** **Drum Fill.** The player gains evade (`combat` FR-009). The card
-  also grants a **fill bonus**: the next Attack card the player plays in the
-  same measure deals +3 damage, or +5 if Drum Fill was graded Perfect. Against
+  included (`basement-enemies` FR-001). Its four notes are the hardest pattern
+  in the deck to play cleanly.
+- **FR-004** **Drum Fill.** The player gains evade (`combat` FR-015). The card
+  also grants a **fill bonus**: the next Attack card the player resolves in the
+  same measure deals +3 damage, or +5 if Drum Fill resolved Perfect. Against
   Snare Roll, the bonus applies to every enemy hit. The bonus is used up by
-  that Attack even if it misses, and expires unused at the end of the measure
-  (`combat` FR-011). A second Drum Fill replaces the bonus instead of adding
-  to it.
-- **FR-005** Each card shows its name, an icon for its type, its effect in one
-  short line, and its key while it is in the hand.
+  that Attack even if it misses, and expires unused at the end of the measure.
+  A second Drum Fill replaces the bonus instead of adding to it.
+- **FR-005** Each card in hand shows its name, an icon for its type, its effect
+  in one short line, its pattern, and its key. Placed on the staff, it shows
+  its icon and pattern.
 
 ## Non-Goals
 
@@ -69,16 +74,18 @@ design has one exact effect and one Perfect bonus.
 ## Success Metrics
 
 - Every card's effect and Perfect bonus has a test, including the Kick Drum
-  downbeat and off-beat branches, a stagger that delays an attack, a Kick Drum
-  that kills and so does not stagger, Snare Roll hitting an airborne Bat, evade
-  absorbing a hit that block would not, and the fill bonus expiring at the end
-  of a measure.
-- In playtests, most players use Kick Drum on a downbeat at least once without
-  being told to.
+  downbeat and off-beat branches, a stagger that pushes a note past the end of
+  the measure, a stagger that removes a note landing on an occupied slot, a
+  Kick Drum that kills and so does not stagger, Snare Roll hitting an airborne
+  Bat, and the fill bonus expiring at the end of a measure.
+- In playtests, most players place Kick Drum on the downbeat at least once
+  without being told to.
+- In playtests, Snare Roll's four notes are Missed noticeably more often than
+  Stick Strike's one.
 
 ## Open Questions
 
-- Snare Roll matters most in room 2. Does it see play anywhere else, or does it
-  need a cheaper charge?
+- Should Kick Drum's stagger be its main use, with players learning to place a
+  note where the enemy's pushed note would land to cancel it?
 - Drum Fill does two jobs, defence and setup. Does that read clearly on one
   short line?

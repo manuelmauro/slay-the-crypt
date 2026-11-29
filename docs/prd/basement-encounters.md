@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Basement Encounters
-description: 'The two hand-authored rooms of the demo: the tutorial room with one of each enemy, and the offset Skeleton pair.'
+description: 'The two hand-authored rooms of the demo: the tutorial room with one of each enemy, and the Skeleton pair that strike on beats 2 and 4.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -22,62 +22,71 @@ Draft
 
 ## Problem
 
-The demo needs a short sequence of rooms that introduces each enemy's rhythm
-skill and then asks for them under pressure. The rooms are authored by hand, so
-that a specific playthrough can be written down and checked beat for beat.
+The demo needs a short sequence of rooms that introduces each enemy's skill
+and then asks for them under pressure. The rooms are authored by hand, so that
+a specific playthrough can be written down and checked note for note.
 
 ## Approach
 
-Room 1 holds one of each enemy, and an ideal playthrough clears it in 8 beats
-without losing HP. Room 2 holds two Skeletons whose Strikes alternate every
-two beats, so one is always winding up. Blocking both takes most of the hand,
-but a Snare Roll hits both at once and a downbeat Kick Drum can push one
-Strike back.
+Room 1 holds one of each enemy, and an ideal playthrough clears it in two
+turns without losing HP. Room 2 holds two Skeletons that strike on beats 2
+and 4 of every measure, so each turn the player must parry or block twice. A
+downbeat Kick Drum pushes the first Strike from slot 3 to slot 5, and a note
+already placed on slot 5 cancels it.
 
 Both rooms are in **The Basement**, at 90 BPM in 4/4. Enemies stand in the row
-of `combat` FR-001 in the order listed, and act in that order.
+of `combat` FR-001 in the order listed.
 
 ## Requirements
 
 - **FR-001** **Room 1**, base gold 10.
 
-  | Place | Enemy       | Phase: step on beat 1                           |
-  |-------|-------------|-------------------------------------------------|
-  | 1     | Bat         | the first Fly                                   |
-  | 2     | Skeleton    | Strike                                          |
-  | 3     | Green Slime | tied to the measure (`basement-enemies` FR-003) |
+  | Place | Enemy       | Plan on turn 1        |
+  |-------|-------------|-----------------------|
+  | 1     | Bat         | Swoop on slot 3       |
+  | 2     | Skeleton    | Strike on slot 5      |
+  | 3     | Green Slime | wind-up               |
 
+  The Skeleton strikes on slot 5 every turn.
 - **FR-002** **Room 2**, base gold 15.
 
-  | Place | Enemy    | Phase: step on beat 1 |
-  |-------|----------|-----------------------|
-  | 1     | Skeleton | the first Rattle      |
-  | 2     | Skeleton | Raise                 |
+  | Place | Enemy    | Strike on |
+  |-------|----------|-----------|
+  | 1     | Skeleton | slot 3    |
+  | 2     | Skeleton | slot 7    |
 
-  The first Skeleton strikes on beats 4, 8, 12…, the second on beats 2, 6,
-  10….
 - **FR-003** Normally the deck is shuffled (`demo` FR-004). Tests and the
   acceptance playthrough may instead fix the draw order.
-- **FR-004** **Acceptance playthrough of room 1.** Draw order: Kick Drum, Drum
-  Fill, Guard Roll, Stick Strike (the opening hand, slots 1 to 4), then Stick
-  Strike, Guard Roll, Stick Strike, Snare Roll, Guard Roll, Stick Strike. The
-  player starts with 30 HP. Targeting happens between beats. At the start the
-  target is the Bat.
+- **FR-004** **Acceptance playthrough of room 1.** Draw order: Kick Drum,
+  Stick Strike, Stick Strike, Guard Roll, Drum Fill (turn 1's hand), then
+  Stick Strike, Stick Strike, Guard Roll, Snare Roll, Guard Roll (turn 2's
+  hand). The player starts with 30 HP.
 
-  | Beat | Target change | Input                | Grade   | Result                                                                                                                                                  |
-  |------|---------------|----------------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
-  | 1    | → Skeleton    | 1, Kick Drum         | Good    | Downbeat: 7 damage, the Skeleton is at 1 HP and staggered, so its Strike waits. Stick Strike is drawn into slot 1. Bat flies. Slime idle.                 |
-  | 2    |               | 2, Drum Fill         | Perfect | Evade, fill bonus +5. Guard Roll is drawn into slot 2. Bat flies. The Skeleton strikes for 5, prevented by evade. Slime idle.                             |
-  | 3    |               | 2, Guard Roll        | Perfect | 6 block. Stick Strike is drawn into slot 2. The Bat swoops for 2, absorbed (block 4), and lands. Skeleton rattles. Slime winds up.                        |
-  | 4    | → Slime       | 1, Stick Strike      | Good    | 4 + 5 = 9 damage: the Slime dies before its SPLAT. The target moves to the Skeleton. Snare Roll is drawn into slot 1. Bat perches. Skeleton rattles. Block expires. Groove ×2. |
-  | 5    |               | 2, Stick Strike      | Good    | 4 damage: the Skeleton dies. The target moves to the Bat. Guard Roll is drawn into slot 2. The Bat flies.                                                |
-  | 6    |               | Space (Rest)         | Perfect | The Bat is airborne, so the player waits. The Bat flies.                                                                                                |
-  | 7    |               | 2, Guard Roll        | Good    | 4 block. Stick Strike is drawn into slot 2. The Bat swoops for 2, absorbed (block 2), and lands.                                                         |
-  | 8    |               | 2, Stick Strike      | Perfect | The Bat is on the ground: 6 damage, it dies. **Room cleared.**                                                                                          |
+  **Turn 1.** The staff holds the Bat's Swoop on slot 3 and the Skeleton's
+  Strike on slot 5. The player places Kick Drum on slot 1 aimed at the
+  Skeleton, Stick Strike on slot 4 aimed at the Bat, and Stick Strike on
+  slot 7 aimed at the Skeleton. Guard Roll and Drum Fill stay in hand.
 
-  At the end: the room is cleared on beat 8, the player has 30 HP, Groove is
-  ×2 with a streak of 3, and the player gains 20 gold. Clearing the room ends
-  beat 8 before its Groove is settled (`combat` FR-006).
+  | Slot | Note                     | Grade   | Result                                                                                                       |
+  |------|--------------------------|---------|--------------------------------------------------------------------------------------------------------------|
+  | 1    | Kick Drum                | Good    | On the downbeat: 7 damage, the Skeleton is at 1 HP and staggered. Its Strike moves to slot 7, which holds the player's note, so it is removed. |
+  | 3    | Bat's Swoop, parried     | Perfect | No damage. The counter deals 2: the Bat is at 2 HP.                                                          |
+  | 4    | Stick Strike             | Good    | Slot 4 is right after the Swoop, so the Bat is on the ground: 4 damage, it dies.                             |
+  | 7    | Stick Strike             | Perfect | 6 damage: the Skeleton dies.                                                                                 |
+
+  At the end of the measure every note was clean, so Groove rises to ×2. The
+  player has 30 HP. All five cards go to the discard pile.
+
+  **Turn 2.** The Slime writes SPLAT on slot 7. The player places Stick Strike
+  on slots 1 and 2, both aimed at the Slime.
+
+  | Slot | Note         | Grade   | Result                                             |
+  |------|--------------|---------|----------------------------------------------------|
+  | 1    | Stick Strike | Good    | 4 + 1 for Groove ×2 = 5 damage: the Slime is at 1 HP. |
+  | 2    | Stick Strike | Perfect | 4 + 2 + 1 = 7 damage: the Slime dies. **Room cleared.** |
+
+  At the end: the room is cleared on turn 2, the player has 30 HP, Groove is
+  ×2, and the player gains 20 gold.
 
 ## Non-Goals
 
@@ -86,13 +95,13 @@ of `combat` FR-001 in the order listed, and act in that order.
 
 ## Success Metrics
 
-- The FR-004 playthrough passes beat for beat as an automated test against the
-  combat core, checking at every beat each enemy's HP, pattern step and state,
-  the target, the player's HP, block and evade, the hand, the Groove tier and
-  the streak.
-- A playtester who knows the patterns can clear room 2 without losing HP.
+- The FR-004 playthrough passes note for note as an automated test against the
+  combat core, checking after every note each enemy's HP and remaining notes,
+  the player's HP, block and evade, and the chain; and at the end of each turn
+  the hand, the piles and the Groove tier.
+- A playtester who knows the cards can clear room 2 without losing HP.
 
 ## Open Questions
 
-- Room 2 has not been playtested. Is it beatable without losing HP when the
-  shuffle hides Snare Roll?
+- Room 2 has not been playtested. Two parries a measure may be too easy, or
+  too much, without the right draw.
