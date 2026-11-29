@@ -11,19 +11,31 @@ just release   # build an optimised binary
 ```
 
 From the title screen, **Calibrate** once per session to set your input and
-visual offsets, then **Start**.
+visual offsets, pick a **Tempo** (70, 80 or 90 BPM; 80 by default), then
+**Start**.
 
-| Key        | Does                                                                     |
-|------------|--------------------------------------------------------------------------|
-| 1–4        | Select a card. Selecting is free and is never judged                     |
-| Arrows     | On the beat: attack with the selected card, move, or play a move card    |
-| Space      | On the beat: play the selected skill, or rest                            |
-| Hold arrow | Charge cards: press on a beat, hold through the next, release on the third |
-| Esc        | Pause. Resuming counts you back in                                       |
+Each turn is one measure. First you **compose**: the enemies' notes are
+already on the eight-slot staff, and you place cards around them. Nothing is
+timed. Then you **perform**: after a count-in, play your notes with J and
+parry the enemies' with F.
 
-Perfect timing (±40 ms) adds the card's bonus. Good timing is within ±100 ms.
-Any other press, or no press at all, is a Miss. Four clean beats in a row
-raise your Groove, and losing HP resets it.
+| Key          | While composing                       | While performing        |
+|--------------|---------------------------------------|-------------------------|
+| 1–5          | Place that card at the cursor         |                         |
+| Left / Right | Move the cursor                       |                         |
+| Up / Down    | Change the target of the card there   |                         |
+| Backspace    | Take the card there back              |                         |
+| Enter        | Play the measure                      |                         |
+| J            |                                       | Play your notes         |
+| F            |                                       | Parry enemy notes       |
+| Esc          | Pause                                 | Pause; resuming counts you back in |
+
+A card lands on its last note. A Miss fails only that card. If every note so
+far was clean, your last card is a finisher and adds 3. A Perfect parry blocks the hit and counters for 2, a Good one
+halves it. Perfect timing is ±40 ms and Good ±100 ms. While you perform, a line
+sweeps across the staff, each coming note fills up and is full exactly on its
+beat, and each note shows its key. A clean measure raises
+your Groove, which adds damage to your attacks, and losing HP resets it.
 
 ## Layout
 

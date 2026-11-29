@@ -8,8 +8,7 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use crypt_core::card::Card;
-use crypt_core::enemy::{EnemyKind, Intent};
-use crypt_core::grid::Dir;
+use crypt_core::enemy::{EnemyKind, Move};
 
 /// Every icon the demo draws (demo FR-010).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,13 +18,12 @@ pub enum Icon {
     Kick,
     Snare,
     Fill,
-    Fly(Dir),
-    Step,
+    Swoop,
     Hit,
-    Pause,
-    Idle,
-    WindUp,
     Splat,
+    WindUp,
+    Stagger,
+    Evade,
 }
 
 impl Icon {
@@ -39,15 +37,11 @@ impl Icon {
         }
     }
 
-    pub fn for_intent(intent: Intent) -> Icon {
-        match intent {
-            Intent::Fly(d) => Icon::Fly(d),
-            Intent::Step => Icon::Step,
-            Intent::Strike => Icon::Hit,
-            Intent::Pause => Icon::Pause,
-            Intent::Idle => Icon::Idle,
-            Intent::WindUp => Icon::WindUp,
-            Intent::Splat => Icon::Splat,
+    pub fn for_move(m: Move) -> Icon {
+        match m {
+            Move::Swoop => Icon::Swoop,
+            Move::Strike => Icon::Hit,
+            Move::Splat => Icon::Splat,
         }
     }
 }
@@ -66,10 +60,10 @@ impl Art {
         self.icons[&icon].clone()
     }
 
-    pub fn enemy(&self, kind: &EnemyKind) -> Handle<Image> {
+    pub fn enemy(&self, kind: EnemyKind) -> Handle<Image> {
         match kind {
-            EnemyKind::Bat { .. } => self.bat.clone(),
-            EnemyKind::Skeleton { .. } => self.skeleton.clone(),
+            EnemyKind::Bat => self.bat.clone(),
+            EnemyKind::Skeleton => self.skeleton.clone(),
             EnemyKind::GreenSlime => self.slime.clone(),
         }
     }
@@ -233,20 +227,12 @@ const ARROW_UP: &[&str] = &[
     "...cc...", "..cccc..", ".cccccc.", "cccccccc", "...cc...", "...cc...", "...cc...", "...cc...",
 ];
 
-const STEP: &[&str] = &[
-    "....www.", "...wwww.", "...wwww.", "....ww..", ".www....", "wwww....", "wwww....", ".ww.....",
+const STAGGER: &[&str] = &[
+    "y......y", ".y.yy.y.", "..yyyy..", ".yy..yy.", ".yy..yy.", "..yyyy..", ".y.yy.y.", "y......y",
 ];
 
 const HIT: &[&str] = &[
     "e..ee..e", ".e.ee.e.", "..eeee..", "eeeyyeee", "eeeyyeee", "..eeee..", ".e.ee.e.", "e..ee..e",
-];
-
-const PAUSE: &[&str] = &[
-    "........", ".ww..ww.", ".ww..ww.", ".ww..ww.", ".ww..ww.", ".ww..ww.", ".ww..ww.", "........",
-];
-
-const IDLE: &[&str] = &[
-    "........", "........", "........", "........", "a..a..a.", "a..a..a.", "........", "........",
 ];
 
 const WIND_UP: &[&str] = &[
@@ -265,22 +251,15 @@ fn load_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     icons.insert(Icon::Kick, add(KICK));
     icons.insert(Icon::Snare, add(SNARE));
     icons.insert(Icon::Fill, add(FILL));
-    icons.insert(Icon::Step, add(STEP));
     icons.insert(Icon::Hit, add(HIT));
-    icons.insert(Icon::Pause, add(PAUSE));
-    icons.insert(Icon::Idle, add(IDLE));
+    icons.insert(Icon::Stagger, add(STAGGER));
+    icons.insert(Icon::Evade, add(FILL));
     icons.insert(Icon::WindUp, add(WIND_UP));
     icons.insert(Icon::Splat, add(SPLAT));
-    for (dir, turns) in [
-        (Dir::Up, 0),
-        (Dir::Right, 1),
-        (Dir::Down, 2),
-        (Dir::Left, 3),
-    ] {
-        let rows = rotate(ARROW_UP, turns);
-        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-        icons.insert(Icon::Fly(dir), add(&rows));
-    }
+    // A Swoop is a Fly turned upside down.
+    let rows = rotate(ARROW_UP, 2);
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    icons.insert(Icon::Swoop, add(&rows));
     commands.insert_resource(Art {
         player: add(PLAYER),
         bat: add(BAT),
@@ -297,8 +276,8 @@ mod tests {
     #[test]
     fn every_bitmap_is_rectangular_and_coloured() {
         for rows in [
-            PLAYER, BAT, SKELETON, SLIME, STRIKE, GUARD, KICK, SNARE, FILL, ARROW_UP, STEP, HIT,
-            PAUSE, IDLE, WIND_UP, SPLAT,
+            PLAYER, BAT, SKELETON, SLIME, STRIKE, GUARD, KICK, SNARE, FILL, ARROW_UP, STAGGER, HIT,
+            WIND_UP, SPLAT,
         ] {
             let (w, h, data) = bitmap(rows);
             assert_eq!(data.len(), (w * h * 4) as usize);
@@ -306,10 +285,13 @@ mod tests {
     }
 
     #[test]
-    fn rotating_the_up_arrow_points_it_right() {
+    fn rotating_the_up_arrow_points_it_right_then_down() {
         let right = rotate(ARROW_UP, 1);
         // The tip of a right arrow is on the right edge, mid-height.
         assert_eq!(right[3].chars().last(), Some('c'));
         assert_eq!(right[0].chars().last(), Some('.'));
+        let down = rotate(ARROW_UP, 2);
+        assert_eq!(down[7], "...cc...");
+        assert_eq!(down[4], "cccccccc");
     }
 }

@@ -3,6 +3,9 @@
 use bevy::app::AppExit;
 use bevy::prelude::*;
 
+use crypt_core::content::TEMPOS;
+
+use crate::conductor::Settings;
 use crate::run::{AppState, RunResult, RunState};
 use crate::ui::{self, palette};
 
@@ -27,21 +30,40 @@ impl Plugin for MenuPlugin {
 enum Choice {
     Start,
     Calibrate,
+    Tempo,
     Quit,
     Retry,
     Title,
 }
 
 impl Choice {
-    fn label(self) -> &'static str {
+    fn label(self, settings: &Settings) -> String {
         match self {
-            Choice::Start => "Start",
-            Choice::Calibrate => "Calibrate",
-            Choice::Quit => "Quit",
-            Choice::Retry => "Retry",
-            Choice::Title => "Title",
+            Choice::Start => "Start".into(),
+            Choice::Calibrate => "Calibrate".into(),
+            Choice::Tempo => format!("Tempo: {} BPM", settings.tempo),
+            Choice::Quit => "Quit".into(),
+            Choice::Retry => "Retry".into(),
+            Choice::Title => "Title".into(),
         }
     }
+}
+
+/// The next offered tempo up or down, stopping at the ends (demo FR-001).
+fn step_tempo(tempo: u32, up: bool) -> u32 {
+    let i = TEMPOS.iter().position(|&t| t == tempo).unwrap_or(0);
+    let j = if up {
+        (i + 1).min(TEMPOS.len() - 1)
+    } else {
+        i.saturating_sub(1)
+    };
+    TEMPOS[j]
+}
+
+/// Enter on Tempo cycles through the tempos, wrapping around.
+fn cycle_tempo(tempo: u32) -> u32 {
+    let i = TEMPOS.iter().position(|&t| t == tempo).unwrap_or(0);
+    TEMPOS[(i + 1) % TEMPOS.len()]
 }
 
 #[derive(Resource)]
@@ -54,18 +76,23 @@ struct Menu {
 struct MenuItem(usize);
 
 fn spawn_menu(parent: &mut ChildSpawnerCommands, choices: &[Choice]) {
-    for (i, c) in choices.iter().enumerate() {
-        parent.spawn((ui::text(c.label(), 30.0, palette::TEXT), MenuItem(i)));
+    for (i, _) in choices.iter().enumerate() {
+        parent.spawn((ui::text("", 30.0, palette::TEXT), MenuItem(i)));
     }
     parent.spawn(ui::text(
-        "Up/Down to choose, Enter to confirm",
+        "Up/Down to choose, Enter to confirm, Left/Right for tempo",
         14.0,
         palette::SUBTLE,
     ));
 }
 
 fn spawn_title(mut commands: Commands) {
-    let choices = vec![Choice::Start, Choice::Calibrate, Choice::Quit];
+    let choices = vec![
+        Choice::Start,
+        Choice::Calibrate,
+        Choice::Tempo,
+        Choice::Quit,
+    ];
     commands
         .spawn((ui::centred_screen(), DespawnOnExit(AppState::Title)))
         .with_children(|s| {
@@ -92,7 +119,7 @@ fn spawn_results(mut commands: Commands, run: Res<RunState>) {
         vec![Choice::Retry, Choice::Title]
     };
     let beats = |i: usize| {
-        run.room_beats
+        run.room_turns
             .get(i)
             .map_or("-".to_string(), |b| b.to_string())
     };
@@ -105,8 +132,8 @@ fn spawn_results(mut commands: Commands, run: Res<RunState>) {
                 if victory { palette::GOLD } else { palette::HP },
             ));
             for line in [
-                format!("Room 1: {} beats", beats(0)),
-                format!("Room 2: {} beats", beats(1)),
+                format!("Room 1: {} turns", beats(0)),
+                format!("Room 2: {} turns", beats(1)),
                 format!("HP remaining: {}", run.hp()),
                 format!("Gold: {}", run.gold),
                 format!(
@@ -142,6 +169,7 @@ fn confirm(choice: Choice, next: &mut NextState<AppState>, exit: &mut MessageWri
     match choice {
         Choice::Start | Choice::Retry => next.set(AppState::Run),
         Choice::Calibrate => next.set(AppState::Calibration),
+        Choice::Tempo => {}
         Choice::Title => next.set(AppState::Title),
         Choice::Quit => {
             exit.write(AppExit::Success);
@@ -152,11 +180,21 @@ fn confirm(choice: Choice, next: &mut NextState<AppState>, exit: &mut MessageWri
 fn navigate_title(
     keys: Res<ButtonInput<KeyCode>>,
     mut menu: ResMut<Menu>,
+    mut settings: ResMut<Settings>,
     mut next: ResMut<NextState<AppState>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if let Some(choice) = navigate(&keys, &mut menu) {
-        confirm(choice, &mut next, &mut exit);
+    let on_tempo = menu.choices[menu.index] == Choice::Tempo;
+    if on_tempo && keys.just_pressed(KeyCode::ArrowRight) {
+        settings.tempo = step_tempo(settings.tempo, true);
+    }
+    if on_tempo && keys.just_pressed(KeyCode::ArrowLeft) {
+        settings.tempo = step_tempo(settings.tempo, false);
+    }
+    match navigate(&keys, &mut menu) {
+        Some(Choice::Tempo) => settings.tempo = cycle_tempo(settings.tempo),
+        Some(choice) => confirm(choice, &mut next, &mut exit),
+        None => {}
     }
 }
 
@@ -171,7 +209,11 @@ fn navigate_results(
     }
 }
 
-fn draw_menu(menu: Option<Res<Menu>>, mut items: Query<(&MenuItem, &mut Text, &mut TextColor)>) {
+fn draw_menu(
+    menu: Option<Res<Menu>>,
+    settings: Res<Settings>,
+    mut items: Query<(&MenuItem, &mut Text, &mut TextColor)>,
+) {
     let Some(menu) = menu else {
         return;
     };
@@ -180,15 +222,39 @@ fn draw_menu(menu: Option<Res<Menu>>, mut items: Query<(&MenuItem, &mut Text, &m
             continue;
         };
         let selected = item.0 == menu.index;
-        text.0 = if selected {
-            format!("> {} <", choice.label())
+        let label = if selected {
+            format!("> {} <", choice.label(&settings))
         } else {
-            choice.label().to_string()
+            choice.label(&settings)
         };
+        if text.0 != label {
+            text.0 = label;
+        }
         color.0 = if selected {
             palette::GOLD
         } else {
             palette::TEXT
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tempo_steps_stop_at_the_ends_and_enter_wraps() {
+        assert_eq!(step_tempo(80, true), 90);
+        assert_eq!(step_tempo(90, true), 90);
+        assert_eq!(step_tempo(80, false), 70);
+        assert_eq!(step_tempo(70, false), 70);
+        assert_eq!(cycle_tempo(80), 90);
+        assert_eq!(cycle_tempo(90), 70);
+    }
+
+    #[test]
+    fn the_tempo_choice_shows_the_tempo() {
+        let settings = Settings::default();
+        assert_eq!(Choice::Tempo.label(&settings), "Tempo: 80 BPM");
     }
 }

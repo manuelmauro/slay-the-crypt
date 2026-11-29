@@ -1,293 +1,126 @@
 //! The acceptance playthrough of room 1 (basement-encounters FR-004),
-//! checked beat for beat against the combat core.
+//! checked note for note against the combat core.
 
 use crate::card::Card::{self, *};
-use crate::combat::{Action, BeatInput, Combat, Grade, Outcome};
+use crate::combat::{
+    Combat, CombatEvent, Grade, Judgement, NoteState, Outcome, Owner, Phase, Side,
+};
 use crate::content::{PLAYER_MAX_HP, room_1};
-use crate::grid::{Dir, Pos};
+use crate::enemy::{EnemyId, Move};
 
-/// What the board must look like after a beat.
-struct Expect {
-    player: &'static str,
-    hp: u32,
-    block: u32,
-    /// `(tile, hp)` of each living enemy, in room order.
-    enemies: &'static [(&'static str, u32)],
-    hand: [Option<Card>; 4],
-    tier: u8,
-    streak: u8,
+const BAT: EnemyId = EnemyId(0);
+const SKELETON: EnemyId = EnemyId(1);
+const SLIME: EnemyId = EnemyId(2);
+const PERFECT: Judgement = Judgement::Hit(Grade::Perfect);
+const GOOD: Judgement = Judgement::Hit(Grade::Good);
+
+fn put(c: &mut Combat, card: Card, start: u8) -> usize {
+    let i = c
+        .hand()
+        .iter()
+        .position(|&h| h == Some(card))
+        .expect("in hand");
+    c.place(i, start).expect("a valid placement")
 }
 
-fn pos(name: &str) -> Pos {
-    let mut chars = name.chars();
-    let col = chars.next().unwrap();
-    let row: u8 = chars.as_str().parse().unwrap();
-    Pos::at(col, row)
+/// Judges the next note in time order, checking its slot.
+fn play(c: &mut Combat, slot: u8, judgement: Judgement) -> Vec<CombatEvent> {
+    let i = (0..c.notes().len())
+        .filter(|&i| c.notes()[i].state == NoteState::Pending)
+        .min_by_key(|&i| c.notes()[i].slot)
+        .expect("a note to play");
+    assert_eq!(c.notes()[i].slot, slot, "the next note");
+    c.judge(i, judgement)
 }
 
-fn check(beat: u32, combat: &Combat, e: &Expect) {
-    let p = combat.player();
-    assert_eq!(p.pos, pos(e.player), "beat {beat}: player tile");
-    assert_eq!(p.hp, e.hp, "beat {beat}: player hp");
-    assert_eq!(p.block, e.block, "beat {beat}: player block");
-    let enemies: Vec<(Pos, u32)> = combat.enemies().iter().map(|en| (en.pos, en.hp)).collect();
-    let want: Vec<(Pos, u32)> = e.enemies.iter().map(|&(t, hp)| (pos(t), hp)).collect();
-    assert_eq!(enemies, want, "beat {beat}: enemies");
-    assert_eq!(combat.hand(), &e.hand, "beat {beat}: hand");
-    assert_eq!(combat.groove().tier(), e.tier, "beat {beat}: groove tier");
-    assert_eq!(
-        combat.groove().streak(),
-        e.streak,
-        "beat {beat}: groove streak"
-    );
-}
-
-fn act(action: Action, grade: Grade) -> BeatInput {
-    BeatInput::Act { action, grade }
+fn enemies(c: &Combat) -> Vec<(EnemyId, u32)> {
+    c.enemies().iter().map(|e| (e.id, e.hp)).collect()
 }
 
 #[test]
 fn room_1_acceptance_playthrough() {
-    use Action::*;
-    use Grade::*;
-
     let order = vec![
+        KickDrum,
         StickStrike,
         StickStrike,
         GuardRoll,
-        KickDrum,
-        SnareRoll,
         DrumFill,
         StickStrike,
-        GuardRoll,
         StickStrike,
+        GuardRoll,
+        SnareRoll,
         GuardRoll,
     ];
     let mut c = Combat::with_draw_order(&room_1(), order, PLAYER_MAX_HP);
+
+    // Turn 1: the Bat's Swoop on slot 3, the Skeleton's Strike on slot 5.
+    let staff: Vec<_> = c.notes().iter().map(|n| (n.slot, n.owner)).collect();
     assert_eq!(
-        c.hand(),
-        &[
-            Some(StickStrike),
-            Some(StickStrike),
-            Some(GuardRoll),
-            Some(KickDrum)
+        staff,
+        [
+            (3, Owner::Enemy(BAT, Move::Swoop)),
+            (5, Owner::Enemy(SKELETON, Move::Strike))
         ]
     );
+    assert_eq!(
+        c.cards_in_hand(),
+        [KickDrum, StickStrike, StickStrike, GuardRoll, DrumFill]
+    );
+    let kick = put(&mut c, KickDrum, 1);
+    c.retarget(kick, Side::Right);
+    put(&mut c, StickStrike, 4);
+    let last = put(&mut c, StickStrike, 7);
+    c.retarget(last, Side::Right);
+    // Placed cards leave their places empty; the others keep theirs.
+    assert_eq!(
+        c.hand(),
+        &[None, None, None, Some(GuardRoll), Some(DrumFill)]
+    );
+    c.perform();
 
-    // Each step: the slot to select before the beat (if any), the beat's input,
-    // and the state after it.
-    let steps: Vec<(Option<usize>, BeatInput, Expect)> = vec![
-        // 1: Rest. Bat C3→C4, Skeleton D1→D2.
-        (
-            None,
-            act(Space, Perfect),
-            Expect {
-                player: "C5",
-                hp: 30,
-                block: 0,
-                enemies: &[("C4", 4), ("D2", 8), ("B3", 6)],
-                hand: [
-                    Some(StickStrike),
-                    Some(StickStrike),
-                    Some(GuardRoll),
-                    Some(KickDrum),
-                ],
-                tier: 1,
-                streak: 1,
-            },
-        ),
-        // 2: Stick Strike ↑, Perfect: 6 damage kills the Bat. Snare Roll drawn.
-        (
-            Some(0),
-            act(Arrow(Dir::Up), Perfect),
-            Expect {
-                player: "C5",
-                hp: 30,
-                block: 0,
-                enemies: &[("D2", 8), ("B3", 6)],
-                hand: [
-                    Some(SnareRoll),
-                    Some(StickStrike),
-                    Some(GuardRoll),
-                    Some(KickDrum),
-                ],
-                tier: 1,
-                streak: 2,
-            },
-        ),
-        // 3: Rest. Skeleton D2→D3, Slime winds up.
-        (
-            None,
-            act(Space, Perfect),
-            Expect {
-                player: "C5",
-                hp: 30,
-                block: 0,
-                enemies: &[("D3", 8), ("B3", 6)],
-                hand: [
-                    Some(SnareRoll),
-                    Some(StickStrike),
-                    Some(GuardRoll),
-                    Some(KickDrum),
-                ],
-                tier: 1,
-                streak: 3,
-            },
-        ),
-        // 4: → with nothing selected: move to D5. SPLAT hits nothing. ×2.
-        (
-            None,
-            act(Arrow(Dir::Right), Perfect),
-            Expect {
-                player: "D5",
-                hp: 30,
-                block: 0,
-                enemies: &[("D3", 8), ("B3", 6)],
-                hand: [
-                    Some(SnareRoll),
-                    Some(StickStrike),
-                    Some(GuardRoll),
-                    Some(KickDrum),
-                ],
-                tier: 2,
-                streak: 0,
-            },
-        ),
-        // 5: Rest. Skeleton D3→D4.
-        (
-            None,
-            act(Space, Perfect),
-            Expect {
-                player: "D5",
-                hp: 30,
-                block: 0,
-                enemies: &[("D4", 8), ("B3", 6)],
-                hand: [
-                    Some(SnareRoll),
-                    Some(StickStrike),
-                    Some(GuardRoll),
-                    Some(KickDrum),
-                ],
-                tier: 2,
-                streak: 1,
-            },
-        ),
-        // 6: Stick Strike ↑, Perfect: Skeleton at 2. Drum Fill drawn.
-        (
-            Some(1),
-            act(Arrow(Dir::Up), Perfect),
-            Expect {
-                player: "D5",
-                hp: 30,
-                block: 0,
-                enemies: &[("D4", 2), ("B3", 6)],
-                hand: [
-                    Some(SnareRoll),
-                    Some(DrumFill),
-                    Some(GuardRoll),
-                    Some(KickDrum),
-                ],
-                tier: 2,
-                streak: 2,
-            },
-        ),
-        // 7: Guard Roll, Perfect: 6 block, Skeleton hits for 4, block 2. Strike drawn.
-        (
-            Some(2),
-            act(Space, Perfect),
-            Expect {
-                player: "D5",
-                hp: 30,
-                block: 2,
-                enemies: &[("D4", 2), ("B3", 6)],
-                hand: [
-                    Some(SnareRoll),
-                    Some(DrumFill),
-                    Some(StickStrike),
-                    Some(KickDrum),
-                ],
-                tier: 2,
-                streak: 3,
-            },
-        ),
-        // 8: Kick Drum ↑, Good, not a downbeat: 3 damage kills. Guard drawn.
-        // Block expires. ×3.
-        (
-            Some(3),
-            act(Arrow(Dir::Up), Good),
-            Expect {
-                player: "D5",
-                hp: 30,
-                block: 0,
-                enemies: &[("B3", 6)],
-                hand: [
-                    Some(SnareRoll),
-                    Some(DrumFill),
-                    Some(StickStrike),
-                    Some(GuardRoll),
-                ],
-                tier: 3,
-                streak: 0,
-            },
-        ),
-        // 9: Drum Fill ←, Good: dash D5→B5. Strike drawn.
-        (
-            Some(1),
-            act(Arrow(Dir::Left), Good),
-            Expect {
-                player: "B5",
-                hp: 30,
-                block: 0,
-                enemies: &[("B3", 6)],
-                hand: [
-                    Some(SnareRoll),
-                    Some(StickStrike),
-                    Some(StickStrike),
-                    Some(GuardRoll),
-                ],
-                tier: 3,
-                streak: 1,
-            },
-        ),
-        // 10: Stick Strike selected, ↑: B4 is empty, so a move.
-        (
-            Some(1),
-            act(Arrow(Dir::Up), Perfect),
-            Expect {
-                player: "B4",
-                hp: 30,
-                block: 0,
-                enemies: &[("B3", 6)],
-                hand: [
-                    Some(SnareRoll),
-                    Some(StickStrike),
-                    Some(StickStrike),
-                    Some(GuardRoll),
-                ],
-                tier: 3,
-                streak: 2,
-            },
-        ),
-    ];
-
-    for (i, (select, input, expect)) in steps.iter().enumerate() {
-        let beat = i as u32 + 1;
-        if let Some(slot) = select {
-            c.select(*slot);
-        }
-        c.resolve_beat(*input);
-        assert_eq!(c.outcome(), None, "beat {beat}: room ended early");
-        check(beat, &c, expect);
-    }
-
-    // Beat 10 left Stick Strike selected.
-    assert_eq!(c.selected(), Some(1));
-
-    // 11: ↑, Perfect: 4 + 2 + 3 = 9 damage kills the Slime. Room cleared.
-    c.resolve_beat(act(Arrow(Dir::Up), Perfect));
-    assert!(c.enemies().is_empty());
-    assert_eq!(c.outcome(), Some(Outcome::Cleared { gold: 30 }));
+    // 1: Kick Drum on the downbeat. The Strike moves to slot 7 and is removed.
+    let events = play(&mut c, 1, GOOD);
+    assert!(events.contains(&CombatEvent::EnemyStaggered { enemy: SKELETON }));
+    assert!(events.contains(&CombatEvent::NoteRemoved { enemy: SKELETON }));
+    assert_eq!(enemies(&c), [(BAT, 4), (SKELETON, 1), (SLIME, 6)]);
+    // 3: the Swoop, parried Perfect: the counter deals 2.
+    play(&mut c, 3, PERFECT);
+    assert_eq!(enemies(&c), [(BAT, 2), (SKELETON, 1), (SLIME, 6)]);
     assert_eq!(c.player().hp, 30);
-    assert_eq!(c.groove().tier(), 3);
-    assert_eq!(c.beat(), 11);
+    // 4: right after the Swoop the Bat is on the ground. 4 damage: it dies.
+    play(&mut c, 4, GOOD);
+    assert_eq!(enemies(&c), [(SKELETON, 1), (SLIME, 6)]);
+    // 7: the last card, every note clean: a finisher, 6 + 3. The Skeleton dies.
+    let events = play(&mut c, 7, PERFECT);
+    assert!(events.contains(&CombatEvent::Finisher { card: StickStrike }));
+    assert_eq!(enemies(&c), [(SLIME, 6)]);
+    assert!(!c.has_pending_notes());
+
+    c.finish_turn();
+    assert_eq!(c.groove().tier(), 2, "every note was clean");
+    assert_eq!(c.player().hp, 30);
+    assert_eq!((c.draw_pile(), c.discard_pile()), (0, 5));
+
+    // Turn 2: SPLAT on slot 7.
+    assert_eq!(c.phase(), Phase::Composing);
+    assert_eq!(
+        c.cards_in_hand(),
+        [StickStrike, StickStrike, GuardRoll, SnareRoll, GuardRoll]
+    );
+    let staff: Vec<_> = c.notes().iter().map(|n| (n.slot, n.owner)).collect();
+    assert_eq!(staff, [(7, Owner::Enemy(SLIME, Move::Splat))]);
+    put(&mut c, StickStrike, 1);
+    put(&mut c, StickStrike, 2);
+    c.perform();
+
+    // 1: 4 + 1 for Groove ×2.
+    play(&mut c, 1, GOOD);
+    assert_eq!(enemies(&c), [(SLIME, 1)]);
+    // 2: a finisher, 4 + 2 + 1 + 3. The Slime dies: room cleared.
+    let events = play(&mut c, 2, PERFECT);
+    assert!(events.contains(&CombatEvent::Finisher { card: StickStrike }));
+    assert_eq!(events.last(), Some(&CombatEvent::RoomCleared { gold: 20 }));
+    assert_eq!(c.outcome(), Some(Outcome::Cleared { gold: 20 }));
+    assert_eq!(c.player().hp, 30);
+    assert_eq!(c.groove().tier(), 2);
 }

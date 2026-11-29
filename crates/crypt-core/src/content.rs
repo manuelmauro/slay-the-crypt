@@ -1,13 +1,17 @@
 //! The demo's rooms (basement-encounters), as Rust data (content-as-rust-data).
 
-use crate::enemy::{EnemyKind, EnemySpec, SkeletonPhase};
-use crate::grid::{Dir, Pos};
+use crate::enemy::EnemySpec;
 
-/// The demo song's tempo (beat-and-timing FR-001).
-pub const BPM: f64 = 90.0;
+/// The tempos the player can choose, in BPM (beat-and-timing FR-001).
+pub const TEMPOS: [u32; 3] = [70, 80, 90];
 
-/// Seconds between beats.
-pub const BEAT_SECONDS: f64 = 60.0 / BPM;
+/// The tempo until the player chooses another.
+pub const DEFAULT_TEMPO: u32 = 80;
+
+/// Seconds between beats at `bpm`.
+pub fn beat_seconds(bpm: u32) -> f64 {
+    60.0 / f64::from(bpm)
+}
 
 /// Beats in a measure (4/4, beat-and-timing FR-001).
 pub const BEATS_PER_MEASURE: u32 = 4;
@@ -15,13 +19,16 @@ pub const BEATS_PER_MEASURE: u32 = 4;
 /// The player's maximum and starting HP (combat FR-002, demo FR-004).
 pub const PLAYER_MAX_HP: u32 = 30;
 
+/// The most enemies a room's row holds (combat FR-001).
+pub const MAX_ENEMIES: usize = 3;
+
 /// A hand-authored room.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Room {
     pub name: &'static str,
     pub base_gold: u32,
-    pub player_start: Pos,
-    /// In the order they act (combat FR-006).
+    /// The row, left to right, which is also the order they act in
+    /// (combat FR-001, FR-006).
     pub enemies: Vec<EnemySpec>,
 }
 
@@ -30,24 +37,10 @@ pub fn room_1() -> Room {
     Room {
         name: "The Basement - Room 1",
         base_gold: 10,
-        player_start: Pos::at('C', 5),
         enemies: vec![
-            EnemySpec {
-                kind: EnemyKind::Bat {
-                    flight: vec![Dir::Down, Dir::Left, Dir::Up, Dir::Right],
-                },
-                at: Pos::at('C', 3),
-            },
-            EnemySpec {
-                kind: EnemyKind::Skeleton {
-                    phase: SkeletonPhase::StepFirst,
-                },
-                at: Pos::at('D', 1),
-            },
-            EnemySpec {
-                kind: EnemyKind::GreenSlime,
-                at: Pos::at('B', 3),
-            },
+            EnemySpec::bat(0),
+            EnemySpec::skeleton(5),
+            EnemySpec::slime(0),
         ],
     }
 }
@@ -57,21 +50,7 @@ pub fn room_2() -> Room {
     Room {
         name: "The Basement - Room 2",
         base_gold: 15,
-        player_start: Pos::at('C', 5),
-        enemies: vec![
-            EnemySpec {
-                kind: EnemyKind::Skeleton {
-                    phase: SkeletonPhase::StepFirst,
-                },
-                at: Pos::at('B', 1),
-            },
-            EnemySpec {
-                kind: EnemyKind::Skeleton {
-                    phase: SkeletonPhase::PauseFirst,
-                },
-                at: Pos::at('D', 1),
-            },
-        ],
+        enemies: vec![EnemySpec::skeleton(3), EnemySpec::skeleton(7)],
     }
 }
 
@@ -83,30 +62,62 @@ pub fn run_rooms() -> [Room; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
+    use crate::enemy::{Enemy, EnemyId, EnemyKind, Move};
+
+    /// The notes an enemy placed by `spec` writes on each of its first turns.
+    fn notes(spec: EnemySpec, turns: usize) -> Vec<Vec<(u8, Move)>> {
+        let mut e = Enemy::new(EnemyId(0), spec);
+        (0..turns)
+            .map(|_| {
+                let n = e.notes();
+                e.next_turn();
+                n
+            })
+            .collect()
+    }
 
     #[test]
-    fn rooms_put_every_unit_on_its_own_tile() {
+    fn the_default_tempo_is_80_bpm_with_beats_750_ms_apart() {
+        assert_eq!(DEFAULT_TEMPO, 80);
+        assert!(TEMPOS.contains(&DEFAULT_TEMPO));
+        assert!((beat_seconds(DEFAULT_TEMPO) - 0.75).abs() < 1e-12);
+        assert!((beat_seconds(90) - 2.0 / 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn room_1_matches_the_prd() {
+        let r = room_1();
+        assert_eq!(r.base_gold, 10);
+        let kinds: Vec<_> = r.enemies.iter().map(|e| e.kind).collect();
+        assert_eq!(
+            kinds,
+            [EnemyKind::Bat, EnemyKind::Skeleton, EnemyKind::GreenSlime]
+        );
+        assert_eq!(notes(r.enemies[0], 1), [vec![(3, Move::Swoop)]]);
+        assert_eq!(notes(r.enemies[1], 1), [vec![(5, Move::Strike)]]);
+        assert_eq!(notes(r.enemies[2], 2), [vec![], vec![(7, Move::Splat)]]);
+    }
+
+    #[test]
+    fn room_2_skeletons_strike_on_beats_two_and_four() {
+        let r = room_2();
+        assert_eq!(r.base_gold, 15);
+        assert_eq!(notes(r.enemies[0], 1), [vec![(3, Move::Strike)]]);
+        assert_eq!(notes(r.enemies[1], 1), [vec![(7, Move::Strike)]]);
+    }
+
+    #[test]
+    fn rooms_fit_the_row() {
         for room in run_rooms() {
-            let mut tiles: HashSet<Pos> = room.enemies.iter().map(|e| e.at).collect();
-            assert_eq!(tiles.len(), room.enemies.len(), "{}", room.name);
-            assert!(tiles.insert(room.player_start), "{}", room.name);
+            assert!(!room.enemies.is_empty() && room.enemies.len() <= MAX_ENEMIES);
         }
     }
 
     #[test]
-    fn bats_have_a_flight() {
-        for room in run_rooms() {
-            for e in &room.enemies {
-                if let EnemyKind::Bat { flight } = &e.kind {
-                    assert!(!flight.is_empty());
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn ninety_bpm_is_two_thirds_of_a_second() {
-        assert!((BEAT_SECONDS - 0.666_666).abs() < 1e-5);
+    fn the_run_is_room_1_then_room_2() {
+        let [a, b] = run_rooms();
+        assert_eq!(a, room_1());
+        assert_eq!(b, room_2());
+        assert_ne!(a.name, b.name);
     }
 }

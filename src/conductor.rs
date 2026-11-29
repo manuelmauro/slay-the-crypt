@@ -3,6 +3,7 @@
 
 use bevy::audio::AudioSinkPlayback;
 use bevy::prelude::*;
+use crypt_core::content::{DEFAULT_TEMPO, beat_seconds};
 use crypt_core::timing::SongClock;
 
 /// Marks the entity playing the music that drives the clock.
@@ -71,16 +72,32 @@ impl Conductor {
     }
 }
 
-/// The player's calibration, kept for the session (demo Non-Goals).
-#[derive(Resource, Default)]
+/// The player's calibration and tempo, kept for the session (demo Non-Goals).
+#[derive(Resource)]
 pub struct Settings {
     /// Seconds subtracted from song time when judging (beat-and-timing FR-010).
     pub input_offset: f64,
     /// Seconds added to song time when drawing beat-synced visuals (FR-012).
     pub visual_offset: f64,
+    /// BPM, one of `TEMPOS` (beat-and-timing FR-001).
+    pub tempo: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            input_offset: 0.0,
+            visual_offset: 0.0,
+            tempo: DEFAULT_TEMPO,
+        }
+    }
 }
 
 impl Settings {
+    pub fn beat_seconds(&self) -> f64 {
+        beat_seconds(self.tempo)
+    }
+
     pub fn input_time(&self, conductor: &Conductor) -> f64 {
         conductor.song_time() - self.input_offset
     }
@@ -108,10 +125,23 @@ impl Plugin for ConductorPlugin {
     }
 }
 
+/// A frame longer than this is logged as a hitch.
+const HITCH: f64 = 0.1;
+/// Song time moving this much more than the frame did is logged as a jump.
+const JUMP: f64 = 0.05;
+
+/// What the last tick saw, for logging changes.
+#[derive(Default)]
+struct Watch {
+    position: Option<f64>,
+    missing_sink: bool,
+}
+
 fn tick(
     mut conductor: ResMut<Conductor>,
     sinks: Query<&AudioSink, With<Music>>,
     time: Res<Time<Real>>,
+    mut watch: Local<Watch>,
 ) {
     if conductor.paused {
         return;
@@ -120,13 +150,40 @@ fn tick(
         return;
     };
     let Ok(sink) = sinks.single() else {
+        if !watch.missing_sink {
+            debug!("no music sink: the song clock is stopped");
+            watch.missing_sink = true;
+        }
         return;
     };
-    clock.update(sink.position().as_secs_f64(), time.delta_secs_f64());
+    if std::mem::take(&mut watch.missing_sink) {
+        debug!("music sink found");
+    }
+    let dt = time.delta_secs_f64();
+    let position = sink.position().as_secs_f64();
+    let before = clock.time();
+    let after = clock.update(position, dt);
+    if dt > HITCH {
+        warn!("frame hitch: {:.0} ms at song time {after:.3}", dt * 1000.0);
+    }
+    if after - before - dt > JUMP {
+        warn!(
+            "song clock jumped {:+.0} ms beyond the frame: {before:.3} -> {after:.3} (sink {position:.3})",
+            (after - before - dt) * 1000.0
+        );
+    }
+    if watch.position.is_some_and(|last| position + 1.0 < last) {
+        debug!("song looped: sink {position:.3}, song time {after:.3}");
+    }
+    if sink.is_paused() {
+        debug!("music sink is paused at {position:.3}");
+    }
+    watch.position = Some(position);
 }
 
 /// Pauses or resumes the music sink, if there is one.
 pub fn set_music_paused(sinks: &Query<&AudioSink, With<Music>>, paused: bool) {
+    debug!(paused, "music sink");
     for sink in sinks {
         if paused {
             sink.pause();

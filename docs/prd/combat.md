@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Combat Rules
-description: 'Grid combat resolved one beat at a time: controls, action order, hand and reshuffle, damage and block, Groove, victory and defeat.'
+description: 'Turn-based card combat in two phases: compose a measure by placing cards on a one-lane staff around the enemies'' notes, then perform it in time. Failed cards, the finisher, parries, block and evade, Groove, victory and defeat.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -22,163 +22,203 @@ Draft
 
 ## Problem
 
-A fight has to be a sequence of beats with no ambiguity about what happens on
-each one. The player gets one action per beat, enemies follow visible
-patterns, and the outcome depends on what the player chose and how accurately
-they timed it. Every rule below is specific enough that two implementations
-would agree beat for beat, and the acceptance playthrough
-(`basement-encounters` FR-004) is the test of that.
+A fight has to ask for two different skills without asking for both at once:
+deciding what to play, and playing it in time. An earlier draft made every
+beat a decision under time pressure. At 90 BPM that left about 667 ms to read
+the enemies, choose a card and hit the beat, which was too much to take in.
+
+Splitting each turn into an untimed **composing** phase and a timed
+**performance** keeps the deckbuilder's thinking and the rhythm game's
+execution, one after the other. Composing is where the deck matters: cards
+compete for room in the measure and have to fit around what the enemies will
+do. Performing is where timing matters: how well each note is played scales
+what the cards do.
+
+Every rule below is specific enough that two implementations would agree note
+for note, and the acceptance playthrough (`basement-encounters` FR-004) is the
+test of that.
 
 ## Approach
 
-Combat takes place on a small grid you can read at a glance. Selecting a card
-is free. Playing it costs the beat. On each beat the player's action resolves
-first, then every enemy acts. Cards come from a four-slot hand fed by a draw
-pile, and refilling the pile costs a beat. **Groove** rewards an unbroken run of
-clean beats and is lost by taking damage.
+The player faces a row of enemies. Each turn is one measure, shown as a
+**staff** of eight slots on a single lane. The enemies' notes for the coming
+measure are already written on it. The player composes by placing cards from
+their hand on the free slots, then performs the measure: the music counts in,
+and the player plays their own notes with one key and parries the enemies'
+notes with another. Cards resolve as they are played. A missed note fails
+only its own card, and a measure played cleanly up to its last card earns that
+card a **finisher**. The music keeps looping the whole time, so the pulse never
+stops.
 
 ## Requirements
 
-### Board and units
+### Enemies and the player
 
-- **FR-001** The board is a 5×5 grid. Columns are **A** to **E** from left to
-  right, and rows **1** to **5** from top to bottom. **Up** is towards row 1.
-  Each tile holds at most one **unit** (the player or an enemy). No unit can
-  leave the grid. Two tiles are **adjacent** when they share an edge, so
-  diagonals are not adjacent.
+- **FR-001** The enemies stand in a **row** of up to three places, in the
+  order the room lists them, from left to right. When an enemy is removed, the
+  others keep their order and the row closes up.
 - **FR-002** The player has 30 maximum HP, and starts each room with the HP
-  given in `demo` FR-004. Every unit's HP is a whole number and never goes
+  given in `demo` FR-004. Every HP value is a whole number and never goes
   below 0.
 
-### Hand
+### Turns and the staff
 
-- **FR-003** The hand has four slots, keyed **1** to **4**. Each slot holds at
-  most one card.
-- **FR-004** At the start of a room, the deck is shuffled into the draw pile,
-  the discard pile is empty, and slots 1 to 4 are filled in that order from the
-  top of the draw pile.
-- **FR-005** Pressing a slot's key **selects** its card, at any time except
-  during a charge (FR-014): during a count-in, between beats, or inside a
-  window. Pressing the key of the selected slot again deselects it. Pressing
-  the key of an empty slot does nothing. Selection is not an action and is
-  never judged.
+- **FR-003** A fight is a sequence of **turns**. Each turn has a **composing
+  phase**, then a one-measure count-in, then a **performance** of one measure
+  (`beat-and-timing` FR-003).
+- **FR-004** The **staff** is one measure divided into eight **slots** of an
+  eighth note each, numbered 1 to 8. Slots 1, 3, 5 and 7 fall on the beats;
+  slot 1 is the **downbeat**. Each slot holds at most one **note**: one of the
+  player's, or one of an enemy's.
 
-### Resolving a beat
+### Deck and hand
 
-- **FR-006** A beat resolves in this order:
-  1. The player's action resolves according to the beat's input and grade
-     (FR-007). A Miss means no action.
-  2. Any empty slots are refilled (FR-008).
-  3. Each living enemy acts once, in the order the room lists them
-     (`basement-enemies`).
-  4. If this beat is the fourth of its measure, all block expires (FR-011).
-  5. The Groove for the beat is settled (FR-012).
+- **FR-005** At the start of a room, the deck is shuffled into the draw pile
+  and the discard pile is empty. The hand has five **places**, keyed **1** to
+  **5**, each holding at most one card. At the start of each turn the player
+  draws a card into each empty place, in order, until all five are filled or
+  the draw pile and discard pile are both empty. When the draw pile is empty
+  and a card must be drawn, the discard pile is shuffled to form a new draw
+  pile.
+- **FR-006** At the end of each turn, every card in hand that was not placed,
+  and every placed card, goes to the discard pile.
 
-  An enemy that reaches 0 HP is removed at once and does not act. The room is
-  **cleared** as soon as no enemy remains, and the beat stops resolving at that
-  point. If the player reaches 0 HP, the run ends at once (`demo` FR-007).
-- **FR-007** **Player actions.** Call the selected card *S*:
-  - **Arrow key in direction *d*:**
-    - *S* is an **Attack** with reach: if an enemy stands on the adjacent tile
-      in direction *d*, *S* is played at that enemy. Otherwise the player moves
-      (below) and *S* stays selected.
-    - *S* is a **Move** card: *S* is played in direction *d*.
-    - *S* is a **Charge** card: the charge begins, facing *d* (FR-014).
-    - *S* is a **Skill**, or no card is selected: the player moves.
-  - **Space:**
-    - *S* is a **Skill**: *S* is played.
-    - Otherwise: **Rest**. Nothing happens, and *S* stays selected.
+### Composing
 
-  To **move**, the player steps one tile in direction *d*. If that tile is off
-  the grid or occupied, the player stays put. Either way it is a valid action,
-  not a Miss.
-- **FR-008** **Playing a card and drawing.** A played card goes to the discard
-  pile, its slot becomes empty, and nothing is selected afterwards. Empty slots
-  are refilled in slot order from the top of the draw pile. If an empty slot
-  cannot be filled because the draw pile is empty, the **next beat is a
-  reshuffle beat**. On a reshuffle beat:
-  - an arrow key moves the player, whatever is selected;
-  - Space is a Rest;
-  - no card can be played and no charge can begin.
+- **FR-007** At the start of the composing phase, each living enemy writes its
+  notes for the coming measure on the staff (`basement-enemies`). The player
+  then places cards from their hand on the staff. A card covers as many
+  consecutive slots as its **length**, starting at the slot the player chooses,
+  and has a **pattern** that says which of those slots hold its notes; the
+  others are rests (`drummer-starter-deck` FR-001). A placement is valid only
+  when:
+  - every slot it covers is on the staff (slot 8 or before);
+  - none of its slots is covered by another placed card;
+  - none of its note slots holds an enemy note;
+  - its card's own placement rule, if any, is met.
 
-  When the reshuffle beat resolves, after step 1 of FR-006, the discard pile is
-  shuffled to form the new draw pile and the empty slots are refilled in slot
-  order. A reshuffle beat with no input is a Miss.
+  The game refuses an invalid placement and the card stays in hand.
+- **FR-008** Each placed Attack card has a **target**, chosen while composing
+  from the living enemies. It defaults to the leftmost enemy. If the target has
+  died by the time the card resolves, the card hits the leftmost living enemy
+  instead.
+- **FR-009** A card keeps its place in the hand, and so its key, for the whole
+  turn. Placing a card leaves its place empty, and that key then does nothing.
+  While composing, the player can remove a placed card, which returns it to its
+  own place, and move between cards and slots freely. Nothing
+  is timed. The player ends the composing phase when ready, with any number of
+  cards placed, including none.
 
-### Damage, block and Groove
+### Performing
 
-- **FR-009** **Damage** to a unit first reduces its block. Whatever block does
-  not absorb reduces its HP. The unit **loses HP** only when that remainder is
-  greater than 0. Enemies have no block.
-- **FR-010** A card's **Perfect bonus** applies only when the beat that plays
-  it is graded Perfect. For a charge, that is the release beat. All damage
-  modifiers add up.
-- **FR-011** Block gained adds to the player's current block. All block expires
-  at step 4 of FR-006 on the fourth beat of every measure.
-- **FR-012** **Groove** has a tier from ×1 to ×4 and a streak counter from 0 to
-  3. Both start each room at ×1 and 0. Each beat is settled as follows:
-  - A beat is **clean** when its input was graded Perfect or Good. This
-    includes Rests, moves and reshuffle beats. Beats held during a charge are
-    clean too (FR-014).
-  - On a clean beat the streak counter increases by 1. When it reaches 4, the
-    tier rises by one, capped at ×4, and the counter returns to 0.
-  - On a Miss, the tier falls by one (never below ×1) and the counter returns
-    to 0.
-  - If the player lost HP at any point during the beat, the tier becomes ×1 and
-    the counter 0. This overrides the two rules above. Damage that block
-    absorbs completely is not HP loss.
-- **FR-013** **Gold.** When a room is cleared, the player gains the room's base
-  gold multiplied by the Groove tier at the moment the last enemy was removed.
+- **FR-010** During the performance, the **hit** key plays the player's notes
+  and the **parry** key answers the enemies' notes. Each note is judged on its
+  own (`beat-and-timing` FR-006 to FR-009), except enemy notes that cannot be
+  parried, which simply happen at their slot's time.
+- **FR-011** **Resolving and failing.** A card resolves at the moment its last
+  note is judged, if every one of its notes was Perfect or Good. Its grade is
+  **Perfect** if every note was Perfect, and otherwise **Good**. If any of its
+  notes is a Miss, that card **fails**: it has no effect, and its remaining
+  notes are no longer judged. The player's other cards are not affected.
+- **FR-012** **Enemy notes.** When an enemy note is judged, its action happens
+  (`basement-enemies`). An attack note can be parried, unless the enemy's rules
+  say otherwise:
+  - a **Perfect** parry prevents all of its damage, and the enemy takes 2
+    damage (a **counter**);
+  - a **Good** parry halves its damage, rounded down;
+  - a Miss lets all of its damage through.
 
-### Charge
+  Parrying is independent of the player's cards: enemy notes are judged
+  whether or not any card has failed.
+- **FR-013** Within the measure, things happen in time order, slot by slot. An
+  enemy that reaches 0 HP is removed at once, and its remaining notes are
+  removed from the staff. The room is **cleared** as soon as no enemy remains,
+  and the turn stops at that point. If the player reaches 0 HP, the run ends at
+  once (`demo` FR-007).
+- **FR-014** At the end of the measure, all block and evade expire, an unused
+  fill bonus expires, the Groove for the measure is settled (FR-018), and the
+  next turn begins.
 
-- **FR-014** A **Charge** card is played over three consecutive beats. Call
-  them *c*, *c*+1 and *c*+2.
-  - On beat *c*, the player presses an arrow key in direction *d* with the card
-    selected. The press is judged as usual, and this beat's grade counts for
-    Groove only. The player must keep that arrow held from then on.
-  - Beat *c*+1 resolves on its own, at the time of the beat, as a clean beat
-    with no action, as long as the arrow is still held.
-  - On beat *c*+2, the player releases the arrow. The release is that beat's
-    input and is judged against its window. If it is Perfect or Good, the card
-    is played facing *d*.
-  - If the arrow is released at any other moment, the release is judged under
-    `beat-and-timing` FR-008. The charge is lost, the beat it falls on is a
-    Miss, and the card goes to the discard pile unplayed.
-  - Throughout the charge, other action inputs and selection keys are ignored.
-    Enemies act on every beat as usual.
+### Damage, block and evade
 
-### Telegraphs
+- **FR-015** **Damage to the player** is applied in this order: first any
+  parry reduction (FR-012); then, if the player has **evade** and damage is
+  left, the evade is used up and prevents all of it; otherwise block absorbs
+  what it can and the rest reduces HP. The player **loses HP** only when that
+  remainder is greater than 0. **Damage to an enemy** reduces its HP. Enemies
+  have no block.
+- **FR-016** A card's **Perfect bonus** applies only when the card resolves
+  with the grade Perfect (FR-011). All damage modifiers add up.
+- **FR-017** Block gained adds to the player's current block. The player has
+  evade or not; gaining it again does not stack.
 
-- **FR-015** Every enemy shows a telegraph of what it will do on the next beat.
-  The telegraph is computed from the current board and updated after every beat
-  resolves, and also during a count-in for beat 1. When the action shown would
-  damage the player if nobody moved, the telegraph is marked with a warning.
+### Groove and gold
 
-### Interface
+- **FR-018** **Groove** has a tier from ×1 to ×4. It starts each room at ×1. At
+  the end of each measure:
+  - if the player lost HP during the measure, the tier becomes ×1;
+  - otherwise, if every judged note of the measure was Perfect or Good, the
+    tier rises by one, capped at ×4. The skipped notes of a failed card and
+    unparryable enemy notes
+    are not judged and do not count;
+  - otherwise the tier falls by one, never below ×1.
+- **FR-019** Every Attack card deals 1 extra damage for each Groove tier above
+  ×1, to each enemy it hits.
+- **FR-020** **Gold.** When a room is cleared, the player gains the room's base
+  gold multiplied by the Groove tier at that moment.
 
-- **FR-016** The selected slot is highlighted. A card that cannot be played
-  right now (for example during a reshuffle beat) is shown dimmed. The reach or
-  area of the selected attack is drawn on the grid around the player.
+### Telegraphs and interface
+
+- **FR-021** The enemies' notes for the coming measure are their telegraph:
+  each shows which enemy it belongs to, what it does, and its damage. A note
+  that cannot be parried looks different. Each enemy also shows its state when
+  one applies (airborne, staggered) and its HP.
+- **FR-022** While composing, the staff shows every note and rest, which
+  placements are valid for the selected card, and each placed attack's target.
+  During the performance a playhead moves along the staff, failed cards are
+  shown dimmed, and each note shows its grade once judged. A finisher is
+  announced when it fires.
+
+### Finisher
+
+- **FR-023** When the player's last card on the staff resolves, and every
+  note judged in the measure so far was Perfect or Good, that card is a
+  **finisher**: an Attack deals 3 extra damage to each enemy it hits, and Guard
+  Roll gains 3 extra block. Drum Fill gains nothing extra, since no card of the
+  player's comes after it. Enemy notes judged after the finisher do not take it
+  back.
 
 ## Non-Goals
 
-- diagonal movement or attacks, and attacks with reach beyond 1 tile;
-- enemy block, enemy buffs, and status effects;
-- cards that cost anything other than the beat;
-- discarding cards by hand, and hands larger than four.
+- more than one lane. Lanes for kick, snare and cymbal are a possible later
+  constraint and source of difficulty, once one lane is proven;
+- a chain, where a Miss also fails every later card, and an all-or-nothing
+  measure. Failing only the missed card means a single mistake costs exactly
+  what was fumbled; the finisher and Groove reward playing the whole measure
+  cleanly instead;
+- a board, positions or movement. They made the game play like a grid-based
+  rhythm crawler;
+- enemy block, enemy buffs, and status effects other than stagger and
+  airborne;
+- cards that cost anything other than room on the staff;
+- measures longer than eight slots, notes shorter than an eighth, and
+  sustained notes.
 
 ## Success Metrics
 
-- Each FR has a test that discriminates it (crypt-way §2). FR-006, FR-008,
-  FR-012 and FR-014 each have a paired test: same board, one variable changed,
-  opposite outcome.
+- Each FR has a test that discriminates it (crypt-way §2). FR-007, FR-011,
+  FR-012, FR-015, FR-018 and FR-023 each have a paired test: same turn, one variable
+  changed, opposite outcome.
 - The acceptance playthrough of `basement-encounters` FR-004 passes.
 - `cargo mutants` leaves no surviving mutants in the combat core.
+- In playtests, players spend under 20 seconds composing a typical turn once
+  they know the cards.
+- In playtests, players say they lost a card to a missed note, not to
+  confusion about what they had placed.
 
 ## Open Questions
 
-- When an attack is selected and the adjacent tile holds an enemy, the arrow
-  always attacks. Should there be a way to step around an enemy without
-  deselecting first?
-- Should a lost charge keep Snare Roll in hand instead of discarding it?
+- Five cards for eight slots: is the measure too roomy or too tight?
+- Is +3 the right size for the finisher, and should it grow with Groove?
+- Should the hit and parry keys be the same key, with the note's owner
+  deciding what a press means?

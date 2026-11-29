@@ -1,7 +1,7 @@
 ---
 type: Architecture Decision Record
 title: Render With Bevy UI
-description: The demo draws its board, hand and HUD entirely with bevy_ui nodes and images, with no 2D sprites, meshes or cameras beyond one Camera2d.
+description: The demo draws its enemy row, staff, hand and HUD entirely with bevy_ui nodes and images, with no 2D sprites, meshes or cameras beyond one Camera2d.
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -19,7 +19,7 @@ Proposed
 
 ## Context
 
-The demo screen is a 5×5 grid, a four-card hand, a top bar, two side panels
+The demo screen is a row of up to three enemies, an eight-slot staff, a five-card hand, a top bar, two side panels
 and overlays (`demo` FR-009). All of it is boxes, text and small images laid
 out in rows and columns. Bevy offers 2D sprites with a camera, meshes, or
 `bevy_ui`'s flexbox nodes.
@@ -39,7 +39,8 @@ out in rows and columns. Bevy offers 2D sprites with a camera, meshes, or
 
 - Layout is declarative and fixed at 1280×720 logical pixels. It doesn't scale
   with the window.
-- There is no tweening of units between tiles: a unit appears on its new tile
-  on the beat. Movement animation, if wanted, needs sprites or UI transforms and
-  a new decision.
+- There is no tweening apart from the playhead: hits, HP and notes change when
+  they resolve. Hit or
+  attack animation, if wanted, needs sprites or UI transforms and a new
+  decision.
 - Bevy's default font covers only basic characters, so UI strings stay ASCII.
