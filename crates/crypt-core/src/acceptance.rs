@@ -15,7 +15,11 @@ const PERFECT: Judgement = Judgement::Hit(Grade::Perfect);
 const GOOD: Judgement = Judgement::Hit(Grade::Good);
 
 fn put(c: &mut Combat, card: Card, start: u8) -> usize {
-    let i = c.hand().iter().position(|&h| h == card).expect("in hand");
+    let i = c
+        .hand()
+        .iter()
+        .position(|&h| h == Some(card))
+        .expect("in hand");
     c.place(i, start).expect("a valid placement")
 }
 
@@ -59,7 +63,7 @@ fn room_1_acceptance_playthrough() {
         ]
     );
     assert_eq!(
-        c.hand(),
+        c.cards_in_hand(),
         [KickDrum, StickStrike, StickStrike, GuardRoll, DrumFill]
     );
     let kick = put(&mut c, KickDrum, 1);
@@ -67,7 +71,11 @@ fn room_1_acceptance_playthrough() {
     put(&mut c, StickStrike, 4);
     let last = put(&mut c, StickStrike, 7);
     c.retarget(last, Side::Right);
-    assert_eq!(c.hand(), [GuardRoll, DrumFill]);
+    // Placed cards leave their places empty; the others keep theirs.
+    assert_eq!(
+        c.hand(),
+        &[None, None, None, Some(GuardRoll), Some(DrumFill)]
+    );
     c.perform();
 
     // 1: Kick Drum on the downbeat. The Strike moves to slot 7 and is removed.
@@ -96,7 +104,7 @@ fn room_1_acceptance_playthrough() {
     // Turn 2: SPLAT on slot 7.
     assert_eq!(c.phase(), Phase::Composing);
     assert_eq!(
-        c.hand(),
+        c.cards_in_hand(),
         [StickStrike, StickStrike, GuardRoll, SnareRoll, GuardRoll]
     );
     let staff: Vec<_> = c.notes().iter().map(|n| (n.slot, n.owner)).collect();

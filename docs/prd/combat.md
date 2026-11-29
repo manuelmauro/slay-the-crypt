@@ -74,10 +74,12 @@ stops.
 ### Deck and hand
 
 - **FR-005** At the start of a room, the deck is shuffled into the draw pile
-  and the discard pile is empty. At the start of each turn the player draws
-  cards until they hold five, or the draw pile and discard pile are both empty.
-  When the draw pile is empty and a card must be drawn, the discard pile is
-  shuffled to form a new draw pile.
+  and the discard pile is empty. The hand has five **places**, keyed **1** to
+  **5**, each holding at most one card. At the start of each turn the player
+  draws a card into each empty place, in order, until all five are filled or
+  the draw pile and discard pile are both empty. When the draw pile is empty
+  and a card must be drawn, the discard pile is shuffled to form a new draw
+  pile.
 - **FR-006** At the end of each turn, every card in hand that was not placed,
   and every placed card, goes to the discard pile.
 
@@ -100,8 +102,10 @@ stops.
   from the living enemies. It defaults to the leftmost enemy. If the target has
   died by the time the card resolves, the card hits the leftmost living enemy
   instead.
-- **FR-009** While composing, the player can remove a placed card, which
-  returns it to their hand, and move between cards and slots freely. Nothing
+- **FR-009** A card keeps its place in the hand, and so its key, for the whole
+  turn. Placing a card leaves its place empty, and that key then does nothing.
+  While composing, the player can remove a placed card, which returns it to its
+  own place, and move between cards and slots freely. Nothing
   is timed. The player ends the composing phase when ready, with any number of
   cards placed, including none.
 

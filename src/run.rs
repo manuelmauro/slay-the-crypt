@@ -200,7 +200,7 @@ fn perform_key(code: KeyCode) -> Option<NoteKey> {
 pub fn refusal(error: PlaceError) -> &'static str {
     match error {
         PlaceError::NotComposing => "Not composing now",
-        PlaceError::NoSuchCard => "No card in that slot",
+        PlaceError::NoSuchCard => "That hand place is empty",
         PlaceError::OffStaff => "Too long to fit there",
         PlaceError::Overlaps => "Overlaps a placed card",
         PlaceError::OnEnemyNote => "A note would land on an enemy note",
@@ -386,7 +386,7 @@ mod tests {
             .combat()
             .hand()
             .iter()
-            .position(|&c| c == crypt_core::card::Card::StickStrike)
+            .position(|&c| c == Some(crypt_core::card::Card::StickStrike))
         else {
             return false;
         };
@@ -434,7 +434,7 @@ mod tests {
             .expect("Stick Strike, Guard Roll, Kick Drum or Drum Fill");
         press(&mut app, DIGITS[fits]);
         let placed = run(&app).combat().placements().len();
-        let hand = run(&app).combat().hand().len();
+        let hand = run(&app).combat().cards_in_hand().len();
         assert_eq!((placed, hand), (1, 4));
         assert!(run(&app).cursor > 1, "past the card");
         press(&mut app, KeyCode::ArrowLeft);
@@ -443,7 +443,7 @@ mod tests {
         }
         press(&mut app, KeyCode::Backspace);
         assert_eq!(run(&app).combat().placements().len(), 0);
-        assert_eq!(run(&app).combat().hand().len(), 5);
+        assert_eq!(run(&app).combat().cards_in_hand().len(), 5);
     }
 
     #[test]

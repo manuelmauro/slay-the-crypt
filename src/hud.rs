@@ -802,48 +802,80 @@ fn draw_player(
 
 // The hand (drummer-starter-deck FR-005, combat FR-022).
 
+/// What a hand place shows (combat FR-009).
+#[derive(Clone, Debug, PartialEq)]
+struct PlaceView {
+    card: Option<Card>,
+    title: String,
+    line: String,
+    /// Whether it can be placed at the cursor right now.
+    lit: bool,
+}
+
+fn place_view(combat: &Combat, place: usize, cursor: u8) -> PlaceView {
+    if let Some(card) = combat.hand()[place] {
+        return PlaceView {
+            card: Some(card),
+            title: format!("{}  {}", card.name(), card.pattern_text()),
+            line: card.text().to_string(),
+            lit: combat.check_place(place, cursor).is_ok(),
+        };
+    }
+    // An empty place: its card is on the staff, or the deck ran short.
+    match combat.placements().iter().find(|p| p.place == place) {
+        Some(p) => PlaceView {
+            card: Some(p.card),
+            title: p.card.name().to_string(),
+            line: format!("on the staff, slot {}", p.start),
+            lit: false,
+        },
+        None => PlaceView {
+            card: None,
+            title: "(empty)".to_string(),
+            line: String::new(),
+            lit: false,
+        },
+    }
+}
+
 #[allow(clippy::type_complexity)]
 fn draw_hand(
     run: Res<RunState>,
     art: Res<Art>,
-    mut slots: Query<(&HandSlot, &mut BackgroundColor, &mut Visibility)>,
-    mut icons: Query<(&SlotIcon, &mut ImageNode)>,
+    mut slots: Query<(&HandSlot, &mut BackgroundColor)>,
+    mut icons: Query<(&SlotIcon, &mut ImageNode, &mut Visibility)>,
     mut names: Query<(&SlotName, &mut Text, &mut TextColor), Without<SlotText>>,
     mut texts: Query<(&SlotText, &mut Text, &mut TextColor), Without<SlotName>>,
 ) {
     let combat = run.combat();
-    let hand = combat.hand();
-    // A card is lit when it can be placed at the cursor right now.
-    let fits = |i: usize| combat.check_place(i, run.cursor).is_ok();
-    for (slot, mut bg, mut vis) in &mut slots {
-        *vis = if slot.0 < hand.len() {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
-        bg.0 = if fits(slot.0) {
+    let view = |place: usize| place_view(combat, place, run.cursor);
+    for (slot, mut bg) in &mut slots {
+        bg.0 = if view(slot.0).lit {
             palette::CARD
         } else {
             palette::CARD_DIM
         };
     }
-    for (slot, mut image) in &mut icons {
-        if let Some(&card) = hand.get(slot.0) {
-            image.image = art.icon(Icon::for_card(card));
-            image.color = Color::WHITE.with_alpha(if fits(slot.0) { 1.0 } else { 0.4 });
+    for (slot, mut image, mut vis) in &mut icons {
+        let v = view(slot.0);
+        match v.card {
+            Some(card) => {
+                image.image = art.icon(Icon::for_card(card));
+                image.color = Color::WHITE.with_alpha(if v.lit { 1.0 } else { 0.4 });
+                *vis = Visibility::Inherited;
+            }
+            None => *vis = Visibility::Hidden,
         }
     }
     for (slot, mut text, mut color) in &mut names {
-        if let Some(&card) = hand.get(slot.0) {
-            text.0 = format!("{}  {}", card.name(), card.pattern_text());
-            color.0 = fade(palette::TEXT, fits(slot.0));
-        }
+        let v = view(slot.0);
+        text.0 = v.title;
+        color.0 = fade(palette::TEXT, v.lit);
     }
     for (slot, mut text, mut color) in &mut texts {
-        if let Some(&card) = hand.get(slot.0) {
-            text.0 = Card::text(card).to_string();
-            color.0 = fade(palette::SUBTLE, fits(slot.0));
-        }
+        let v = view(slot.0);
+        text.0 = v.line;
+        color.0 = fade(palette::SUBTLE, v.lit);
     }
 }
 
@@ -1009,6 +1041,22 @@ mod tests {
         c.judge(i, crypt_core::combat::Judgement::Miss);
         assert_eq!(cell_view(&c, 1).text, "MISS");
         assert_eq!(cell_view(&c, 1).background, palette::CARD_DIM, "failed");
+    }
+
+    #[test]
+    fn a_placed_card_leaves_its_place_saying_where_it_went() {
+        let mut c = combat();
+        assert_eq!(place_view(&c, 1, 1).title, "Guard Roll  x.");
+        assert!(place_view(&c, 1, 1).lit);
+        c.place(1, 6).unwrap();
+        let v = place_view(&c, 1, 1);
+        assert_eq!(v.card, Some(GuardRoll));
+        assert_eq!(v.line, "on the staff, slot 6");
+        assert!(!v.lit);
+        // The deck only had three cards: places 4 and 5 are empty.
+        assert_eq!(place_view(&c, 3, 1).card, None);
+        assert_eq!(place_view(&c, 3, 1).title, "(empty)");
+        assert_eq!(place_view(&c, 0, 1).title, "Stick Strike  x", "unmoved");
     }
 
     #[test]

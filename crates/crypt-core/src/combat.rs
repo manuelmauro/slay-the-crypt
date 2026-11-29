@@ -74,6 +74,8 @@ pub enum PlaceError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {
     pub card: Card,
+    /// The hand place it came from, which it returns to (combat FR-009).
+    pub place: usize,
     /// The first slot it covers, 1 to 8.
     pub start: u8,
     pub target: Option<EnemyId>,
@@ -221,7 +223,8 @@ pub struct Combat {
     player: Player,
     /// Living enemies, left to right (combat FR-001).
     enemies: Vec<Enemy>,
-    hand: Vec<Card>,
+    /// The five hand places (combat FR-005).
+    hand: [Option<Card>; HAND_SIZE],
     placements: Vec<Placement>,
     notes: Vec<Note>,
     /// Top of the pile first.
@@ -266,7 +269,7 @@ impl Combat {
                 .enumerate()
                 .map(|(i, &spec)| Enemy::new(EnemyId(i), spec))
                 .collect(),
-            hand: Vec::new(),
+            hand: [None; HAND_SIZE],
             placements: Vec::new(),
             notes: Vec::new(),
             draw: draw.into(),
@@ -298,8 +301,14 @@ impl Combat {
         self.enemies.iter().find(|e| e.id == id)
     }
 
-    pub fn hand(&self) -> &[Card] {
+    /// The hand's five places, keyed 1 to 5 (combat FR-005, FR-009).
+    pub fn hand(&self) -> &[Option<Card>; HAND_SIZE] {
         &self.hand
+    }
+
+    /// The cards in hand, in place order.
+    pub fn cards_in_hand(&self) -> Vec<Card> {
+        self.hand.iter().flatten().copied().collect()
     }
 
     pub fn placements(&self) -> &[Placement] {
@@ -373,7 +382,10 @@ impl Combat {
         self.missed = false;
         self.lost_hp = false;
         events.push(CombatEvent::TurnBegan { turn: self.turn });
-        while self.hand.len() < HAND_SIZE {
+        for place in 0..HAND_SIZE {
+            if self.hand[place].is_some() {
+                continue;
+            }
             if self.draw.is_empty() {
                 if self.discard.is_empty() {
                     break;
@@ -383,7 +395,7 @@ impl Combat {
                 self.draw.extend(cards);
                 events.push(CombatEvent::Reshuffled);
             }
-            self.hand.extend(self.draw.pop_front());
+            self.hand[place] = self.draw.pop_front();
         }
         self.notes = self
             .enemies
@@ -414,7 +426,8 @@ impl Combat {
         events.push(CombatEvent::GrooveSettled {
             tier: self.groove.tier(),
         });
-        self.discard.append(&mut self.hand);
+        self.discard
+            .extend(self.hand.iter_mut().filter_map(Option::take));
         self.discard.extend(self.placements.iter().map(|p| p.card));
         for e in &mut self.enemies {
             e.next_turn();
@@ -425,12 +438,17 @@ impl Combat {
 
     // Composing (combat FR-007..FR-009).
 
-    /// Whether the card in hand at `index` could be placed starting at `start`.
+    /// Whether the card in hand place `index` could be placed starting at `start`.
     pub fn check_place(&self, index: usize, start: u8) -> Result<(), PlaceError> {
         if self.phase != Phase::Composing || self.outcome.is_some() {
             return Err(PlaceError::NotComposing);
         }
-        let card = *self.hand.get(index).ok_or(PlaceError::NoSuchCard)?;
+        let card = self
+            .hand
+            .get(index)
+            .copied()
+            .flatten()
+            .ok_or(PlaceError::NoSuchCard)?;
         let end = start + card.length() - 1;
         if start < 1 || end > SLOTS {
             return Err(PlaceError::OffStaff);
@@ -443,6 +461,7 @@ impl Combat {
         }
         let probe = Placement {
             card,
+            place: index,
             start,
             target: None,
             failed: false,
@@ -458,13 +477,16 @@ impl Combat {
         Ok(())
     }
 
-    /// Places the card in hand at `index` from slot `start`, aimed at the
+    /// Places the card in hand place `index` from slot `start`, aimed at the
     /// leftmost enemy if it takes a target. Returns its placement index.
     pub fn place(&mut self, index: usize, start: u8) -> Result<usize, PlaceError> {
         self.check_place(index, start)?;
-        let card = self.hand.remove(index);
+        let Some(card) = self.hand[index].take() else {
+            return Err(PlaceError::NoSuchCard);
+        };
         self.placements.push(Placement {
             card,
+            place: index,
             start,
             target: card
                 .has_target()
@@ -477,14 +499,23 @@ impl Combat {
         Ok(self.placements.len() - 1)
     }
 
-    /// Takes a placed card back into the hand.
+    /// Takes a placed card back into its own hand place (combat FR-009).
     pub fn unplace(&mut self, index: usize) -> bool {
         if self.phase != Phase::Composing || index >= self.placements.len() {
             return false;
         }
         let p = self.placements.remove(index);
-        self.hand.push(p.card);
+        self.hand[p.place] = Some(p.card);
         true
+    }
+
+    /// The first slot of the card placed from hand place `place`, if it is on
+    /// the staff.
+    pub fn placed_from(&self, place: usize) -> Option<u8> {
+        self.placements
+            .iter()
+            .find(|p| p.place == place)
+            .map(|p| p.start)
     }
 
     /// The placement covering `slot`, if any.
@@ -822,7 +853,11 @@ pub(crate) mod tests {
 
     /// Places the first copy of `card` in hand at `start`.
     fn put(c: &mut Combat, card: Card, start: u8) -> usize {
-        let i = c.hand().iter().position(|&h| h == card).expect("in hand");
+        let i = c
+            .hand()
+            .iter()
+            .position(|&h| h == Some(card))
+            .expect("in hand");
         c.place(i, start).expect("a valid placement")
     }
 
@@ -868,7 +903,7 @@ pub(crate) mod tests {
         );
         assert_eq!(c.turn(), 1);
         assert_eq!(c.phase(), Phase::Composing);
-        assert_eq!(c.hand().len(), 5);
+        assert_eq!(c.cards_in_hand().len(), 5);
         assert_eq!(c.draw_pile(), 5);
         let notes: Vec<_> = c.notes().iter().map(|n| (n.slot, n.owner)).collect();
         assert_eq!(
@@ -899,18 +934,66 @@ pub(crate) mod tests {
         let events = c.finish_turn();
         assert!(events.contains(&CombatEvent::TurnBegan { turn: 2 }));
         assert_eq!(c.phase(), Phase::Composing);
-        assert_eq!((c.hand().len(), c.draw_pile(), c.discard_pile()), (5, 0, 5));
+        assert_eq!(
+            (c.cards_in_hand().len(), c.draw_pile(), c.discard_pile()),
+            (5, 0, 5)
+        );
         // Turn 3 reshuffles the ten cards.
         perform_with(&mut c, |_| GOOD);
         let events = c.finish_turn();
         assert!(events.contains(&CombatEvent::Reshuffled));
-        assert_eq!((c.hand().len(), c.draw_pile(), c.discard_pile()), (5, 5, 0));
+        assert_eq!(
+            (c.cards_in_hand().len(), c.draw_pile(), c.discard_pile()),
+            (5, 5, 0)
+        );
     }
 
     #[test]
     fn a_small_deck_draws_what_it_has() {
         let c = fight(vec![DUMMY], &[StickStrike, GuardRoll]);
-        assert_eq!(c.hand(), [StickStrike, GuardRoll]);
+        assert_eq!(
+            c.hand(),
+            &[Some(StickStrike), Some(GuardRoll), None, None, None]
+        );
+    }
+
+    // combat FR-005, FR-009
+
+    #[test]
+    fn cards_keep_their_hand_places_and_return_to_them() {
+        let mut c = fight(vec![DUMMY], &[StickStrike, GuardRoll, KickDrum]);
+        let guard = c.place(1, 3).unwrap();
+        assert_eq!(
+            c.hand(),
+            &[Some(StickStrike), None, Some(KickDrum), None, None]
+        );
+        assert_eq!(c.placed_from(1), Some(3));
+        assert_eq!(c.placed_from(0), None);
+        assert_eq!(
+            c.check_place(1, 5),
+            Err(PlaceError::NoSuchCard),
+            "an empty place"
+        );
+        assert_eq!(c.place(1, 5), Err(PlaceError::NoSuchCard));
+        c.place(2, 1).unwrap();
+        assert!(c.unplace(guard));
+        assert_eq!(
+            c.hand(),
+            &[Some(StickStrike), Some(GuardRoll), None, None, None]
+        );
+    }
+
+    #[test]
+    fn the_next_hand_fills_every_place_in_order() {
+        let mut c = fight(vec![DUMMY], &crate::card::starter_deck());
+        c.place(1, 1).unwrap();
+        perform_with(&mut c, |_| GOOD);
+        c.finish_turn();
+        // The second five cards of the deck list, in order.
+        assert_eq!(
+            c.cards_in_hand(),
+            [GuardRoll, GuardRoll, KickDrum, SnareRoll, DrumFill]
+        );
     }
 
     // combat FR-007
@@ -936,9 +1019,9 @@ pub(crate) mod tests {
     fn placements_cannot_overlap() {
         let mut c = fight(vec![DUMMY], &[GuardRoll, StickStrike, StickStrike]);
         put(&mut c, GuardRoll, 3);
-        assert_eq!(c.check_place(0, 4), Err(PlaceError::Overlaps), "its rest");
-        assert_eq!(c.check_place(0, 3), Err(PlaceError::Overlaps));
-        assert_eq!(c.check_place(0, 5), Ok(()));
+        assert_eq!(c.check_place(1, 4), Err(PlaceError::Overlaps), "its rest");
+        assert_eq!(c.check_place(1, 3), Err(PlaceError::Overlaps));
+        assert_eq!(c.check_place(1, 5), Ok(()));
     }
 
     #[test]
@@ -953,7 +1036,7 @@ pub(crate) mod tests {
     fn a_refused_card_stays_in_hand() {
         let mut c = fight(vec![DUMMY], &[KickDrum]);
         assert_eq!(c.place(0, 2), Err(PlaceError::NotOnABeat));
-        assert_eq!(c.hand(), [KickDrum]);
+        assert_eq!(c.cards_in_hand(), [KickDrum]);
         assert!(c.placements().is_empty());
     }
 
@@ -1015,7 +1098,10 @@ pub(crate) mod tests {
         assert_eq!(c.placement_at(4), Some(i));
         assert_eq!(c.placement_at(5), None);
         assert!(c.unplace(i));
-        assert_eq!(c.hand(), [StickStrike, GuardRoll]);
+        assert_eq!(
+            c.hand(),
+            &[Some(StickStrike), Some(GuardRoll), None, None, None]
+        );
         put(&mut c, StickStrike, 1);
         c.perform();
         assert_eq!(c.phase(), Phase::Performing);
@@ -1357,7 +1443,7 @@ pub(crate) mod tests {
         perform_with(&mut c, |_| GOOD);
         c.finish_turn();
         assert_eq!(c.groove().tier(), 2, "an empty measure is clean");
-        let first = c.hand()[0];
+        let first = c.hand()[0].unwrap();
         put(&mut c, first, 1);
         perform_with(&mut c, |_| MISS);
         c.finish_turn();

@@ -320,7 +320,7 @@ mod tests {
         let mut e = encounter(vec![DUMMY], &[StickStrike, StickStrike]);
         let c = e.composing().unwrap();
         c.place(0, 1).unwrap();
-        c.place(0, 3).unwrap();
+        c.place(1, 3).unwrap();
         e.perform(0.0);
         let t1 = e.slot_time(1);
         let t3 = e.slot_time(3);
@@ -387,7 +387,7 @@ mod tests {
         let mut e = encounter(vec![EnemySpec::skeleton(2)], &[StickStrike, StickStrike]);
         let c = e.composing().unwrap();
         c.place(0, 1).unwrap();
-        c.place(0, 3).unwrap();
+        c.place(1, 3).unwrap();
         e.perform(0.0);
         let steps = e.update(e.measure_end() + 1.0, &[]);
         // A Miss fails only its own card, so slot 3 is still judged.
@@ -400,7 +400,7 @@ mod tests {
         let mut e = encounter(vec![DUMMY], &[StickStrike, StickStrike]);
         let c = e.composing().unwrap();
         c.place(0, 1).unwrap();
-        c.place(0, 5).unwrap();
+        c.place(1, 5).unwrap();
         e.perform(0.0);
         let t1 = e.slot_time(1);
         e.update(t1, &[NoteKey::Hit]);
@@ -442,8 +442,8 @@ mod tests {
         let mut e = encounter(vec![DUMMY], &[GuardRoll; 4]);
         for _ in 0..10 {
             let c = e.composing().unwrap();
-            for start in [1, 3, 5, 7] {
-                c.place(0, start).unwrap();
+            for (place, start) in [1, 3, 5, 7].into_iter().enumerate() {
+                c.place(place, start).unwrap();
             }
             let now = e.combat().turn() as f64 * 10.0;
             e.perform(now);
