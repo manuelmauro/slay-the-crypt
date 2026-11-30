@@ -3,6 +3,13 @@
 A rhythm deckbuilder demo built with [Bevy](https://bevy.org). The music runs
 constantly, and you can play one card per beat.
 
+![Composing a measure around a Skeleton's Strike](docs/screenshots/compose.png)
+
+| | |
+|---|---|
+| ![Performing the measure in time](docs/screenshots/perform.png) | ![The Bone Drummer's call and its answer slots](docs/screenshots/boss.png) |
+| ![A card reward after a room](docs/screenshots/reward.png) | ![The How to Play guide](docs/screenshots/how-to-play.png) |
+
 ## Play
 
 Play it in the browser on [itch.io](https://gedl.itch.io/slay-the-crypt), or
