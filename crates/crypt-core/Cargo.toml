@@ -2,6 +2,7 @@
 name = "crypt-core"
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 description = "The rules of slay-the-crypt: deterministic, beat-stepped combat, timing and content, with no Bevy dependency."
 
 [dependencies]
