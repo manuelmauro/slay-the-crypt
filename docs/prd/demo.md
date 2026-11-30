@@ -44,12 +44,14 @@ rooms of The Basement and its boss (`basement-encounters`), taking a card
 into the deck after each room before the boss (`card-rewards`). The rooms are populated by the zone's
 three enemies (`basement-enemies`) and played under the beat rules
 (`beat-and-timing`) and the combat rules (`combat`). The demo has a title
-screen, a calibration screen and a victory or defeat screen, and nothing else.
+screen, a How to Play guide (`onboarding`), a calibration screen and a victory
+or defeat screen, and nothing else.
 
 ## Requirements
 
-- **FR-001** Launching the game opens a title screen with **Start**,
-  **Calibrate**, **Tempo** and **Quit**. Tempo shows the chosen tempo and
+- **FR-001** Launching the game opens a title screen with **Start**, **How
+  to Play** (`onboarding` FR-001, FR-002), **Calibrate**, **Tempo** and
+  **Quit**. Tempo shows the chosen tempo and
   steps through 70, 80 and 90 BPM with Left and Right, or Enter
   (`beat-and-timing` FR-001).
 - **FR-002** **Calibrate** opens the calibration screen (`beat-and-timing`

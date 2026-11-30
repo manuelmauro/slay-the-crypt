@@ -11,7 +11,9 @@ use crypt_core::combat::{
 };
 use crypt_core::content::{BEATS_PER_MEASURE, MAX_ENEMIES, PLAYER_MAX_HP};
 use crypt_core::encounter::Step;
-use crypt_core::enemy::{EnemyId, Move};
+use crypt_core::enemy::{EnemyId, EnemyKind, Move};
+use crypt_core::guide::{Example, count, counts};
+use crypt_core::inspect::{describe, move_line};
 
 use crate::art::{Art, Icon};
 use crate::conductor::{Conductor, Settings};
@@ -47,6 +49,8 @@ const ENEMY_WIDTH: f32 = 206.0;
 const CELL_WIDTH: f32 = 74.0;
 const FLASH_SECONDS: f64 = 0.18;
 const LOG_LINES: usize = 14;
+/// Log lines shown while composing, under the inspector.
+const COMPOSING_LOG_LINES: usize = 5;
 
 #[derive(Resource, Default)]
 struct Feedback {
@@ -121,6 +125,9 @@ struct BeatPip(u32);
 struct SideStatus;
 #[derive(Component)]
 struct SideLog;
+/// The description of the slot under the cursor (onboarding FR-009).
+#[derive(Component)]
+struct Inspector;
 #[derive(Component)]
 struct CountIn;
 #[derive(Component)]
@@ -543,11 +550,8 @@ fn staff(parent: &mut ChildSpawnerCommands, art: &Art) {
                         ui::text("", 18.0, palette::GOLD),
                         CellKey(slot),
                     ));
-                    let label = if slot % 2 == 1 {
-                        format!("{}", slot.div_ceil(2))
-                    } else {
-                        "&".to_string()
-                    };
+                    // onboarding FR-007: each cell is labelled with its count.
+                    let label = count(slot);
                     let color = if slot == 1 {
                         palette::GOLD
                     } else {
@@ -625,6 +629,7 @@ fn right_panel(parent: &mut ChildSpawnerCommands) {
         ))
         .with_children(|p| {
             p.spawn((ui::text("", 14.0, palette::TEXT), SideStatus));
+            p.spawn((ui::text("", 13.0, palette::GOLD), Inspector));
             p.spawn(ui::text("LOG", 17.0, palette::GOLD));
             p.spawn((ui::text("", 13.0, palette::TEXT), SideLog));
         });
@@ -797,13 +802,16 @@ fn collect_feedback(
 
 // The enemy row (combat FR-021).
 
-/// The lines under an enemy: name, HP, its notes this measure, its state.
+/// The lines under an enemy: name and HP, each move this measure and how to
+/// answer it (onboarding FR-008), and its state.
 fn enemy_lines(combat: &Combat, i: usize) -> String {
     let e = combat.enemies()[i];
-    let mut lines = vec![
-        e.kind.name().to_string(),
-        format!("HP {}/{}", e.hp, e.kind.max_hp()),
-    ];
+    let mut lines = vec![format!(
+        "{}  HP {}/{}",
+        e.kind.name(),
+        e.hp,
+        e.kind.max_hp()
+    )];
     let mut notes: Vec<&Note> = combat
         .notes()
         .iter()
@@ -811,40 +819,33 @@ fn enemy_lines(combat: &Combat, i: usize) -> String {
         .filter(|n| n.state != NoteState::Removed)
         .collect();
     notes.sort_by_key(|n| n.slot);
-    // One line per move, so a boss's call fits the panel.
-    let mut moves: Vec<(Move, Vec<String>)> = Vec::new();
+    // One entry per move, so a boss's call fits the panel.
+    let mut moves: Vec<(Move, Vec<u8>)> = Vec::new();
     for n in notes {
         if let Owner::Enemy(_, m) = n.owner {
             match moves.iter_mut().find(|(seen, _)| *seen == m) {
-                Some((_, slots)) => slots.push(n.slot.to_string()),
-                None => moves.push((m, vec![n.slot.to_string()])),
+                Some((_, slots)) => slots.push(n.slot),
+                None => moves.push((m, vec![n.slot])),
             }
         }
     }
     for (m, slots) in moves {
-        let on = if slots.len() == 1 { "slot" } else { "slots" };
-        lines.push(format!(
-            "{} {} on {on} {}",
-            m.name(),
-            m.damage(),
-            slots.join(" ")
-        ));
+        lines.extend(move_line(m, &slots));
     }
     if e.staggered {
         lines.push("STAGGERED".into());
-    } else if let Some([a, b]) = combat.bat_opening(e.id) {
-        lines.push(format!("Airborne; open on {a}-{b}"));
+    } else if let Some(open) = combat.bat_opening(e.id) {
+        lines.push(format!("Airborne; open on {}", counts(&open)));
     } else if e.winding_up() {
         lines.push("Winding up: SPLAT next".into());
     } else if e.is_reactive() {
-        lines.push("Echoes after your first note".into());
+        lines.push("Echoes your first note".into());
     }
     // basement-enemies FR-006: the call's answer and the solo's damage.
     let answer = e.answer_slots();
     if !answer.is_empty() {
-        let slots: Vec<String> = answer.iter().map(u8::to_string).collect();
         let phase = if e.in_second_phase() { 2 } else { 1 };
-        lines.push(format!("Answer on {} only", slots.join(" ")));
+        lines.push(format!("Answer on {} only", counts(&answer)));
         lines.push(format!("Else solo {} - phase {phase}", e.solo_damage()));
     }
     lines.join("\n")
@@ -890,13 +891,56 @@ fn draw_enemies(
 
 /// What a staff cell shows.
 #[derive(Clone, Debug, PartialEq)]
-struct CellView {
-    background: Color,
-    icon: Option<Icon>,
-    text: String,
-    text_color: Color,
+pub struct CellView {
+    pub background: Color,
+    pub icon: Option<Icon>,
+    pub text: String,
+    pub text_color: Color,
     /// The key that plays its note, and that key's colour.
-    key: Option<(&'static str, Color)>,
+    pub key: Option<(&'static str, Color)>,
+}
+
+/// A staff cell that never changes, for the guide (onboarding FR-005): the
+/// same size and layout as the staff's, labelled with `header`.
+pub fn spawn_example(parent: &mut ChildSpawnerCommands, header: &str, view: CellView, art: &Art) {
+    parent
+        .spawn((
+            Node {
+                width: Val::Px(CELL_WIDTH),
+                height: Val::Px(112.0),
+                border: UiRect::all(Val::Px(3.0)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                padding: UiRect::vertical(Val::Px(4.0)),
+                ..default()
+            },
+            BackgroundColor(view.background),
+            BorderColor::all(palette::TILE_EDGE),
+        ))
+        .with_children(|c| {
+            if let Some((key, color)) = view.key {
+                c.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        top: Val::Px(2.0),
+                        right: Val::Px(5.0),
+                        ..default()
+                    },
+                    ui::text(key, 18.0, color),
+                ));
+            }
+            c.spawn(ui::text(header, 14.0, palette::SUBTLE));
+            let mut icon = c.spawn(Node {
+                width: Val::Px(36.0),
+                height: Val::Px(36.0),
+                ..default()
+            });
+            if let Some(i) = view.icon {
+                icon.insert(ImageNode::new(art.icon(i)));
+            }
+            c.spawn(ui::text(view.text, 12.0, view.text_color));
+        });
 }
 
 fn grade_label(state: NoteState) -> Option<(&'static str, Color)> {
@@ -908,6 +952,69 @@ fn grade_label(state: NoteState) -> Option<(&'static str, Color)> {
     }
 }
 
+impl CellView {
+    fn empty() -> Self {
+        CellView {
+            background: palette::TILE,
+            icon: None,
+            text: String::new(),
+            text_color: palette::TEXT,
+            key: None,
+        }
+    }
+
+    /// A card's note or rest; `label` is shown on its first slot.
+    fn card(card: Card, is_note: bool, label: Option<String>) -> Self {
+        let mut view = CellView::empty();
+        view.background = match card.kind() {
+            CardKind::Attack => palette::ATTACK,
+            CardKind::Skill => palette::SKILL,
+        };
+        if is_note {
+            view.icon = Some(Icon::for_card(card));
+            view.key = Some(("J", palette::GOLD));
+        }
+        if let Some(label) = label {
+            view.text = label;
+        } else if !is_note {
+            view.text = "rest".into();
+            view.text_color = palette::SUBTLE;
+        }
+        view
+    }
+
+    /// An enemy's note: its owner over its move and damage (combat FR-021,
+    /// onboarding FR-008).
+    fn enemy(kind: EnemyKind, m: Move) -> Self {
+        CellView {
+            background: if m.parryable() {
+                palette::WARNING
+            } else {
+                palette::SPLAT
+            },
+            icon: Some(Icon::for_move(m)),
+            text: format!("{}\n{} {}", kind.short_name(), m.name(), m.damage()),
+            text_color: palette::TEXT,
+            key: m.parryable().then_some(("F", palette::PARRY)),
+        }
+    }
+}
+
+/// The first word of a card's name, as its first slot shows it.
+fn short_card_name(card: Card) -> String {
+    card.name().split(' ').next().unwrap_or("").to_string()
+}
+
+/// A guide example drawn as the staff draws it (onboarding FR-005).
+pub fn example_view(example: Example) -> CellView {
+    match example {
+        Example::Note(card) => CellView::card(card, true, Some(short_card_name(card))),
+        Example::Rest(card) => CellView::card(card, false, None),
+        Example::Enemy(kind, m) => CellView::enemy(kind, m),
+        Example::Empty => CellView::empty(),
+    }
+}
+
 fn cell_view(combat: &Combat, slot: u8) -> CellView {
     let note = combat
         .notes()
@@ -916,35 +1023,16 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
     let placement = combat
         .placement_at(slot)
         .map(|i| (i, combat.placements()[i]));
-    let mut view = CellView {
-        background: palette::TILE,
-        icon: None,
-        text: String::new(),
-        text_color: palette::TEXT,
-        key: None,
-    };
+    let mut view = CellView::empty();
     if let Some((_, p)) = placement {
-        view.background = match p.card.kind() {
-            CardKind::Attack => palette::ATTACK,
-            CardKind::Skill => palette::SKILL,
-        };
+        let label = (slot == p.start).then(|| match p.target.and_then(|id| combat.enemy(id)) {
+            Some(e) => format!("> {}", e.kind.name()),
+            None => short_card_name(p.card),
+        });
+        view = CellView::card(p.card, p.note_slots().any(|s| s == slot), label);
         // A failed card, or one left unplayed when the room ended (demo FR-005).
         if p.failed || (combat.outcome().is_some() && !p.resolved) {
             view.background = palette::CARD_DIM;
-        }
-        let is_note = p.note_slots().any(|s| s == slot);
-        if is_note {
-            view.icon = Some(Icon::for_card(p.card));
-            view.key = Some(("J", palette::GOLD));
-        }
-        if slot == p.start {
-            view.text = match p.target.and_then(|id| combat.enemy(id)) {
-                Some(e) => format!("> {}", e.kind.name()),
-                None => p.card.name().split(' ').next().unwrap_or("").to_string(),
-            };
-        } else if !is_note {
-            view.text = "rest".into();
-            view.text_color = palette::SUBTLE;
         }
     } else if combat.phase() == Phase::Composing
         && combat
@@ -963,18 +1051,12 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
         view.text_color = palette::GOLD;
     }
     if let Some(n) = note
-        && let Owner::Enemy(_, m) = n.owner
+        && let Owner::Enemy(id, m) = n.owner
+        && let Some(e) = combat.enemy(id)
     {
-        view.background = if m == Move::Splat {
-            palette::SPLAT
-        } else {
-            palette::WARNING
-        };
-        view.icon = Some(Icon::for_move(m));
-        view.key = m.parryable().then_some(("F", palette::PARRY));
-        view.text = format!("{} {}", m.name(), m.damage());
+        view = CellView::enemy(e.kind, m);
         if n.state == NoteState::Landed {
-            view.text = "landed".into();
+            view.text = format!("{}\nlanded", e.kind.short_name());
         }
     }
     if let Some((label, color)) = note.and_then(|n| grade_label(n.state)) {
@@ -1174,7 +1256,7 @@ fn place_view(combat: &Combat, place: usize, cursor: u8) -> PlaceView {
         Some(p) => PlaceView {
             card: Some(p.card),
             title: p.card.name().to_string(),
-            line: format!("on the staff, slot {}", p.start),
+            line: format!("on the staff at {}", count(p.start)),
             lit: false,
         },
         None => PlaceView {
@@ -1285,13 +1367,19 @@ fn draw_top_bar(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn draw_side(
     run: Res<RunState>,
     feedback: Res<Feedback>,
-    mut status: Query<&mut Text, (With<SideStatus>, Without<SideLog>)>,
-    mut log: Query<&mut Text, (With<SideLog>, Without<SideStatus>)>,
+    mut status: Query<&mut Text, (With<SideStatus>, Without<SideLog>, Without<Inspector>)>,
+    mut log: Query<&mut Text, (With<SideLog>, Without<SideStatus>, Without<Inspector>)>,
+    mut inspector: Query<&mut Text, (With<Inspector>, Without<SideStatus>, Without<SideLog>)>,
 ) {
     let combat = run.combat();
+    let composing = is_composing(run.combat());
+    if let Ok(mut text) = inspector.single_mut() {
+        set_text(&mut text, inspector_text(&run));
+    }
     let mut lines = if combat.phase() == Phase::Composing {
         vec![
             "COMPOSE".to_string(),
@@ -1319,11 +1407,35 @@ fn draw_side(
         set_text(&mut text, lines.join("\n"));
     }
     if let Ok(mut text) = log.single_mut() {
+        let shown = if composing {
+            COMPOSING_LOG_LINES
+        } else {
+            LOG_LINES
+        };
+        let skip = feedback.log.len().saturating_sub(shown);
         set_text(
             &mut text,
-            feedback.log.iter().cloned().collect::<Vec<_>>().join("\n"),
+            feedback
+                .log
+                .iter()
+                .skip(skip)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n"),
         );
     }
+}
+
+fn is_composing(combat: &Combat) -> bool {
+    combat.phase() == Phase::Composing && combat.outcome().is_none()
+}
+
+/// onboarding FR-009: while composing, what is under the cursor.
+fn inspector_text(run: &RunState) -> String {
+    if !is_composing(run.combat()) || run.reward.is_some() {
+        return String::new();
+    }
+    describe(run.combat(), run.cursor).join("\n")
 }
 
 fn draw_overlay(
@@ -1394,7 +1506,7 @@ mod tests {
     #[test]
     fn cells_show_enemy_notes_cards_rests_and_the_bat_opening() {
         let mut c = combat();
-        assert_eq!(cell_view(&c, 3).text, "Swoop 2");
+        assert_eq!(cell_view(&c, 3).text, "Bat\nSwoop 2");
         assert_eq!(cell_view(&c, 3).icon, Some(Icon::Swoop));
         assert_eq!(cell_view(&c, 4).text, "opening");
         assert_eq!(cell_view(&c, 1).icon, None);
@@ -1425,7 +1537,7 @@ mod tests {
         c.place(1, 6).unwrap();
         let v = place_view(&c, 1, 1);
         assert_eq!(v.card, Some(GuardRoll));
-        assert_eq!(v.line, "on the staff, slot 6");
+        assert_eq!(v.line, "on the staff at 3&");
         assert!(!v.lit);
         // The deck only had three cards: places 4 and 5 are empty.
         assert_eq!(place_view(&c, 3, 1).card, None);
@@ -1498,12 +1610,15 @@ mod tests {
         let c = combat();
         assert_eq!(
             enemy_lines(&c, 0),
-            "Bat\nHP 4/4\nSwoop 2 on slot 3\nAirborne; open on 4-5"
+            "Bat  HP 4/4\nSwoop 2 on 2, parry F\nAirborne; open on 2& 3"
         );
-        assert_eq!(enemy_lines(&c, 1), "Skeleton\nHP 8/8\nStrike 5 on slot 5");
+        assert_eq!(
+            enemy_lines(&c, 1),
+            "Skeleton  HP 8/8\nStrike 5 on 3, parry F"
+        );
         assert_eq!(
             enemy_lines(&c, 2),
-            "Green Slime\nHP 6/6\nWinding up: SPLAT next"
+            "Green Slime  HP 6/6\nWinding up: SPLAT next"
         );
     }
 
@@ -1513,7 +1628,7 @@ mod tests {
         let mut c = Combat::with_draw_order(&room, vec![StickStrike], 30);
         assert_eq!(
             enemy_lines(&c, 0),
-            "Bone Drummer\nHP 40/40\nCall 2 on slots 1 3\nAnswer on 5 7 only\nElse solo 6 - phase 1"
+            "Bone Drummer  HP 40/40\nCall 2 on 1 2, parry F\nAnswer on 3 4 only\nElse solo 6 - phase 1"
         );
         assert_eq!(cell_view(&c, 5).text, "answer");
         assert_eq!(cell_view(&c, 6).text, "");
@@ -1522,15 +1637,47 @@ mod tests {
     }
 
     #[test]
+    fn every_enemy_panel_line_fits_the_panel() {
+        for room in crypt_core::content::run_rooms() {
+            let c = Combat::with_draw_order(&room, vec![StickStrike], 30);
+            for i in 0..c.enemies().len() {
+                for line in enemy_lines(&c, i).lines() {
+                    assert!(
+                        line.len() <= crypt_core::inspect::PANEL_WIDTH,
+                        "too wide: {line}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn guide_examples_are_drawn_as_the_staff_draws_them() {
+        let c = combat();
+        let strike = example_view(Example::Enemy(EnemyKind::Skeleton, Move::Strike));
+        assert_eq!(strike, cell_view(&c, 5));
+        assert_eq!(strike.text, "Skeleton\nStrike 5");
+        let splat = example_view(Example::Enemy(EnemyKind::GreenSlime, Move::Splat));
+        assert_eq!((splat.background, splat.key), (palette::SPLAT, None));
+        let kick = example_view(Example::Note(KickDrum));
+        assert_eq!(
+            (kick.text.as_str(), kick.key),
+            ("Kick", Some(("J", palette::GOLD)))
+        );
+        assert_eq!(example_view(Example::Rest(KickDrum)).text, "rest");
+        assert_eq!(example_view(Example::Empty), CellView::empty());
+    }
+
+    #[test]
     fn the_echo_wisp_shows_where_its_echo_is_and_why() {
         let room = crypt_core::content::room_2();
         let mut c = Combat::with_draw_order(&room, vec![StickStrike], 30);
         assert_eq!(
             enemy_lines(&c, 1),
-            "Echo Wisp\nHP 7/7\nEcho 3 on slot 1\nEchoes after your first note"
+            "Echo Wisp  HP 7/7\nEcho 3 on 1, parry F\nEchoes your first note"
         );
         c.place(0, 5).unwrap();
-        assert!(enemy_lines(&c, 1).contains("Echo 3 on slot 6"));
-        assert_eq!(cell_view(&c, 6).text, "Echo 3");
+        assert!(enemy_lines(&c, 1).contains("Echo 3 on 3&, parry F"));
+        assert_eq!(cell_view(&c, 6).text, "Wisp\nEcho 3");
     }
 }

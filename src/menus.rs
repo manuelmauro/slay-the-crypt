@@ -1,4 +1,5 @@
-//! The title screen and the victory or defeat screen (demo FR-001, FR-006, FR-007).
+//! The title screen and the victory or defeat screen (demo FR-001, FR-006,
+//! FR-007; onboarding FR-001, FR-002).
 
 use bevy::app::AppExit;
 use bevy::prelude::*;
@@ -8,6 +9,7 @@ use crypt_core::content::TEMPOS;
 use crypt_core::reward::deck_list;
 
 use crate::conductor::Settings;
+use crate::guide_screen::{self, Guide, GuideSeen};
 use crate::run::{AppState, RunResult, RunState};
 use crate::ui::{self, palette};
 
@@ -31,6 +33,7 @@ impl Plugin for MenuPlugin {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Choice {
     Start,
+    HowToPlay,
     Calibrate,
     Tempo,
     Quit,
@@ -42,6 +45,7 @@ impl Choice {
     fn label(self, settings: &Settings) -> String {
         match self {
             Choice::Start => "Start".into(),
+            Choice::HowToPlay => "How to Play".into(),
             Choice::Calibrate => "Calibrate".into(),
             Choice::Tempo => format!("Tempo: {} BPM", settings.tempo),
             Choice::Quit => "Quit".into(),
@@ -91,6 +95,7 @@ fn spawn_menu(parent: &mut ChildSpawnerCommands, choices: &[Choice]) {
 fn spawn_title(mut commands: Commands) {
     let choices = vec![
         Choice::Start,
+        Choice::HowToPlay,
         Choice::Calibrate,
         Choice::Tempo,
         Choice::Quit,
@@ -204,9 +209,27 @@ fn navigate(keys: &ButtonInput<KeyCode>, menu: &mut Menu) -> Option<Choice> {
         .then(|| menu.choices[menu.index])
 }
 
-fn confirm(choice: Choice, next: &mut NextState<AppState>, exit: &mut MessageWriter<AppExit>) {
+fn confirm(
+    choice: Choice,
+    commands: &mut Commands,
+    seen: &mut GuideSeen,
+    next: &mut NextState<AppState>,
+    exit: &mut MessageWriter<AppExit>,
+) {
     match choice {
-        Choice::Start | Choice::Retry => next.set(AppState::Run),
+        // onboarding FR-002: the first Start of a session reads the guide.
+        Choice::Start => match guide_screen::start(seen) {
+            Some(guide) => {
+                commands.insert_resource(guide);
+                next.set(AppState::Guide);
+            }
+            None => next.set(AppState::Run),
+        },
+        Choice::HowToPlay => {
+            commands.insert_resource(Guide::new(AppState::Title));
+            next.set(AppState::Guide);
+        }
+        Choice::Retry => next.set(AppState::Run),
         Choice::Calibrate => next.set(AppState::Calibration),
         Choice::Tempo => {}
         Choice::Title => next.set(AppState::Title),
@@ -217,6 +240,8 @@ fn confirm(choice: Choice, next: &mut NextState<AppState>, exit: &mut MessageWri
 }
 
 fn navigate_title(
+    mut commands: Commands,
+    mut seen: ResMut<GuideSeen>,
     keys: Res<ButtonInput<KeyCode>>,
     mut menu: ResMut<Menu>,
     mut settings: ResMut<Settings>,
@@ -232,19 +257,21 @@ fn navigate_title(
     }
     match navigate(&keys, &mut menu) {
         Some(Choice::Tempo) => settings.tempo = cycle_tempo(settings.tempo),
-        Some(choice) => confirm(choice, &mut next, &mut exit),
+        Some(choice) => confirm(choice, &mut commands, &mut seen, &mut next, &mut exit),
         None => {}
     }
 }
 
 fn navigate_results(
+    mut commands: Commands,
+    mut seen: ResMut<GuideSeen>,
     keys: Res<ButtonInput<KeyCode>>,
     mut menu: ResMut<Menu>,
     mut next: ResMut<NextState<AppState>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if let Some(choice) = navigate(&keys, &mut menu) {
-        confirm(choice, &mut next, &mut exit);
+        confirm(choice, &mut commands, &mut seen, &mut next, &mut exit);
     }
 }
 

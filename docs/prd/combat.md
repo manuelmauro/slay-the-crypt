@@ -180,7 +180,8 @@ stops.
 - **FR-021** The enemies' notes for the coming measure are their telegraph:
   each shows which enemy it belongs to, what it does, and its damage. A note
   that cannot be parried looks different. Each enemy also shows its state when
-  one applies (airborne, staggered) and its HP.
+  one applies (airborne, staggered) and its HP. `onboarding` FR-007 to
+  FR-009 say how the telegraph is worded.
 - **FR-022** While composing, the staff shows every note and rest, which
   placements are valid for the selected card, and each placed attack's target.
   During the performance a playhead moves along the staff, failed cards are

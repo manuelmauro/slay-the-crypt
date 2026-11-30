@@ -21,6 +21,8 @@ use crate::sfx::{PlaySfx, audition_cues, step_cues};
 pub enum AppState {
     #[default]
     Title,
+    /// The How to Play guide (onboarding).
+    Guide,
     Calibration,
     Run,
     Results,
