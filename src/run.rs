@@ -5,10 +5,12 @@ use bevy::audio::AudioSink;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
-use crypt_core::card::starter_deck;
+use crypt_core::card::{Card, starter_deck};
 use crypt_core::combat::{Combat, Grade, Judgement, NoteKey, Outcome, PlaceError, SLOTS, Side};
 use crypt_core::content::{BEATS_PER_MEASURE, PLAYER_MAX_HP, Room, run_rooms};
 use crypt_core::encounter::{Encounter, Step};
+use crypt_core::reward::{offer, offer_seed};
+use crypt_core::rng::SplitMix64;
 
 use crate::audio::Kit;
 use crate::conductor::{Conductor, ConductorSet, Music, Settings, set_music_paused};
@@ -61,7 +63,7 @@ pub struct RunState {
     /// The slot the composing cursor is on, 1 to 8.
     pub cursor: u8,
     /// Why the last placement was refused, for the screen.
-    pub notice: Option<&'static str>,
+    pub notice: Option<String>,
     /// Seconds per beat at the run's tempo (beat-and-timing FR-001).
     pub beat_seconds: f64,
     /// A room that has just ended, playing out its measure (demo FR-005).
@@ -70,6 +72,11 @@ pub struct RunState {
     pub seed: u64,
     /// The composed measure playing once, unjudged (staff-sounds FR-008).
     pub audition: Option<Audition>,
+    /// The run's deck (card-rewards FR-001).
+    pub deck: Vec<Card>,
+    /// The cards offered after a cleared room, until one is taken or the
+    /// reward skipped (card-rewards FR-003, FR-004).
+    pub reward: Option<[Card; 3]>,
 }
 
 /// An audition of the composed measure (staff-sounds FR-008, FR-009).
@@ -125,7 +132,8 @@ pub struct Ending {
 impl RunState {
     pub fn new(seed: u64, beat_seconds: f64) -> Self {
         let rooms = run_rooms();
-        let encounter = start_room(&rooms[0], PLAYER_MAX_HP, seed, beat_seconds);
+        let deck = starter_deck();
+        let encounter = start_room(&rooms[0], &deck, PLAYER_MAX_HP, seed, beat_seconds);
         RunState {
             rooms,
             room: 0,
@@ -141,6 +149,8 @@ impl RunState {
             ending: None,
             seed,
             audition: None,
+            deck,
+            reward: None,
         }
     }
 
@@ -162,9 +172,41 @@ impl RunState {
     }
 }
 
-/// demo FR-004: a fresh, shuffled deck each room; Groove and block start over.
-fn start_room(room: &Room, hp: u32, seed: u64, beat_seconds: f64) -> Encounter {
-    Encounter::start(Combat::new(room, starter_deck(), hp, seed), beat_seconds)
+/// demo FR-004: the run's deck shuffled afresh each room (card-rewards
+/// FR-001); Groove and block start over.
+fn start_room(room: &Room, deck: &[Card], hp: u32, seed: u64, beat_seconds: f64) -> Encounter {
+    Encounter::start(Combat::new(room, deck.to_vec(), hp, seed), beat_seconds)
+}
+
+/// card-rewards FR-004: takes the offered card at `choice`, or none, and
+/// begins the next room.
+fn take_reward(run: &mut RunState, choice: Option<usize>) {
+    let Some(cards) = run.reward.take() else {
+        return;
+    };
+    if let Some(card) = choice.and_then(|i| cards.get(i)) {
+        info!("took {} into the deck", card.name());
+        run.deck.push(*card);
+    } else {
+        info!("skipped the reward");
+    }
+    let hp = run.hp();
+    run.room += 1;
+    let seed = room_seed(run.seed, run.room);
+    run.encounter = start_room(run.current_room(), &run.deck, hp, seed, run.beat_seconds);
+    run.cursor = 1;
+    run.notice = None;
+}
+
+/// What a key does on the reward screen (card-rewards FR-004).
+fn reward_key(code: KeyCode) -> Option<Option<usize>> {
+    match code {
+        KeyCode::Digit1 => Some(Some(0)),
+        KeyCode::Digit2 => Some(Some(1)),
+        KeyCode::Digit3 => Some(Some(2)),
+        KeyCode::Backspace | KeyCode::Delete => Some(None),
+        _ => None,
+    }
 }
 
 /// A deck seed from how long the game has been running, to the nanosecond.
@@ -275,16 +317,19 @@ fn perform_key(code: KeyCode) -> Option<NoteKey> {
     }
 }
 
-pub fn refusal(error: PlaceError) -> &'static str {
+/// Why `card` cannot go there, for the screen.
+pub fn refusal(error: PlaceError, card: Option<Card>) -> String {
+    let name = card.map_or("That card", Card::name);
     match error {
-        PlaceError::NotComposing => "Not composing now",
-        PlaceError::NoSuchCard => "That hand place is empty",
-        PlaceError::OffStaff => "Too long to fit there",
-        PlaceError::Overlaps => "Overlaps a placed card",
-        PlaceError::OnEnemyNote => "A note would land on an enemy note",
-        PlaceError::NotOnABeat => "Kick Drum must start on a beat",
-        PlaceError::NotOffBeat => "Rimshot goes between the beats",
-        PlaceError::NotBeforeEnemyNote => "Cymbal Choke goes right before an enemy note",
+        PlaceError::NotComposing => "Not composing now".into(),
+        PlaceError::NoSuchCard => "That hand place is empty".into(),
+        PlaceError::OffStaff => "Too long to fit there".into(),
+        PlaceError::Overlaps => "Overlaps a placed card".into(),
+        PlaceError::OnEnemyNote => "A note would land on an enemy note".into(),
+        PlaceError::NotOnABeat => format!("{name} must start on a beat"),
+        PlaceError::NotOffBeat => format!("{name} goes between the beats"),
+        PlaceError::NotBeforeEnemyNote => format!("{name} goes right before an enemy note"),
+        PlaceError::NotOnTheBackbeat => format!("{name} goes on beat 2 or 4"),
     }
 }
 
@@ -307,8 +352,8 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64, song_time: f64) {
     let mut notice = None;
     let mut move_to = cursor;
     match key {
-        ComposeKey::Place(i) => match combat.place(i, cursor) {
-            Ok(p) => {
+        ComposeKey::Place(i) => match (combat.hand()[i], combat.place(i, cursor)) {
+            (_, Ok(p)) => {
                 let card = combat.placements()[p].card;
                 debug!(
                     "placed {} from hand place {} on slot {cursor}",
@@ -317,12 +362,12 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64, song_time: f64) {
                 );
                 move_to = (cursor + card.length()).min(SLOTS);
             }
-            Err(e) => {
+            (card, Err(e)) => {
                 debug!(
                     "placing hand place {} on slot {cursor} refused: {e:?}",
                     i + 1
                 );
-                notice = Some(refusal(e));
+                notice = Some(refusal(e, card));
             }
         },
         ComposeKey::Cursor(Side::Left) => move_to = cursor.saturating_sub(1).max(1),
@@ -380,6 +425,14 @@ fn play_room(
         if message.repeat || message.state != ButtonState::Pressed {
             continue;
         }
+        // card-rewards FR-004: on the reward screen only its keys work.
+        if run.reward.is_some() {
+            match reward_key(message.key_code) {
+                Some(choice) => take_reward(&mut run, choice),
+                None => debug!("{:?} does nothing on the reward screen", message.key_code),
+            }
+            continue;
+        }
         let performing = run.encounter.is_performing();
         debug!(
             "key {:?} at {now:.3} ({})",
@@ -427,7 +480,7 @@ fn play_room(
             compose(&mut run, key, now, conductor.song_time());
         }
     }
-    if run.paused {
+    if run.paused || run.reward.is_some() {
         return;
     }
 
@@ -487,11 +540,10 @@ fn play_room(
         run.ending = None;
         match ending.outcome {
             Outcome::Cleared { .. } if run.room + 1 < run.rooms.len() => {
-                let hp = run.hp();
-                run.room += 1;
-                let seed = room_seed(run.seed, run.room);
-                run.encounter = start_room(run.current_room(), hp, seed, run.beat_seconds);
-                run.cursor = 1;
+                // card-rewards FR-003: one card of each style.
+                let cards = offer(&mut SplitMix64::new(offer_seed(run.seed, run.room)));
+                info!("reward offered: {}", cards.map(Card::name).join(", "));
+                run.reward = Some(cards);
             }
             Outcome::Cleared { .. } => {
                 run.result = Some(RunResult::Victory);
@@ -803,6 +855,96 @@ mod tests {
         assert_eq!(
             *app.world().resource::<State<AppState>>().get(),
             AppState::Results
+        );
+    }
+
+    /// Clears the current room: a lone Slime winding up, and a Snare Roll
+    /// played Perfect (8 damage), then waits for the measure to end.
+    fn clear_room(app: &mut App) {
+        use crypt_core::card::Card::SnareRoll;
+        use crypt_core::enemy::EnemySpec;
+        let room = Room {
+            name: "test",
+            base_gold: 10,
+            enemies: vec![EnemySpec::slime(0)],
+        };
+        let beat = run(app).beat_seconds;
+        app.world_mut().resource_mut::<RunState>().encounter =
+            Encounter::start(Combat::with_draw_order(&room, vec![SnareRoll], 30), beat);
+        press(app, KeyCode::Digit1);
+        press(app, KeyCode::Enter);
+        for slot in 1..=4 {
+            let t = run(app).encounter.slot_time(slot);
+            at(app, t);
+            press(app, KeyCode::KeyJ);
+        }
+        let ending = run(app).ending.expect("the room is cleared");
+        at(app, ending.at);
+        app.update();
+    }
+
+    #[test]
+    fn a_cleared_room_offers_one_card_of_each_style() {
+        let mut app = app();
+        clear_room(&mut app);
+        let offered = run(&app).reward.expect("a reward is offered");
+        let seed = run(&app).seed;
+        assert_eq!(offered, offer(&mut SplitMix64::new(offer_seed(seed, 0))));
+        assert_eq!(run(&app).room, 0, "the next room waits for the choice");
+        // Other keys do nothing; Escape does not pause.
+        for key in [
+            KeyCode::Enter,
+            KeyCode::Escape,
+            KeyCode::Digit4,
+            KeyCode::Space,
+        ] {
+            press(&mut app, key);
+        }
+        assert!(run(&app).reward.is_some());
+        assert!(!run(&app).paused);
+        assert_eq!(run(&app).deck.len(), 10);
+    }
+
+    #[test]
+    fn taking_a_card_adds_it_to_the_deck_for_the_next_room() {
+        let mut app = app();
+        clear_room(&mut app);
+        let offered = run(&app).reward.unwrap();
+        press(&mut app, KeyCode::Digit2);
+        let r = run(&app);
+        assert_eq!(r.reward, None);
+        assert_eq!(r.room, 1);
+        assert_eq!(r.deck.len(), 11);
+        assert_eq!(r.deck.last(), Some(&offered[1]));
+        assert_eq!(r.combat().turn(), 1);
+        let cards = r.combat().cards_in_hand().len() + r.combat().draw_pile();
+        assert_eq!(cards, 11, "room 2 shuffles the run's deck");
+    }
+
+    #[test]
+    fn skipping_keeps_the_deck() {
+        let mut app = app();
+        clear_room(&mut app);
+        press(&mut app, KeyCode::Backspace);
+        let r = run(&app);
+        assert_eq!((r.reward, r.room, r.deck.len()), (None, 1, 10));
+        assert_eq!(r.deck, starter_deck());
+    }
+
+    #[test]
+    fn a_refusal_names_the_card() {
+        use crypt_core::card::Card::*;
+        assert_eq!(
+            refusal(PlaceError::NotOnABeat, Some(Upstroke)),
+            "Upstroke must start on a beat"
+        );
+        assert_eq!(
+            refusal(PlaceError::NotOffBeat, Some(Push)),
+            "Push goes between the beats"
+        );
+        assert_eq!(
+            refusal(PlaceError::NotOnTheBackbeat, Some(Backbeat)),
+            "Backbeat goes on beat 2 or 4"
         );
     }
 }

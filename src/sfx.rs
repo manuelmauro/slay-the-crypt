@@ -34,10 +34,13 @@ pub enum Sfx {
     Choke,
     /// The Echo Wisp's Echo.
     Whoosh,
+    /// A wooden click: Clave and Cross Stick.
+    Clave,
+    Cowbell,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 17] = [
+    pub const ALL: [Sfx; 19] = [
         Sfx::Rim,
         Sfx::HiHat,
         Sfx::Kick,
@@ -55,6 +58,8 @@ impl Sfx {
         Sfx::OpenHat,
         Sfx::Choke,
         Sfx::Whoosh,
+        Sfx::Clave,
+        Sfx::Cowbell,
     ];
 }
 
@@ -88,6 +93,15 @@ pub fn voice(card: Card, note: usize) -> Sfx {
         Card::GhostNote => Sfx::GhostSnare,
         Card::Breath => Sfx::OpenHat,
         Card::CymbalChoke => Sfx::Choke,
+        Card::Backbeat => Sfx::Snare,
+        Card::SteadyHands => Sfx::HiHat,
+        Card::Crescendo => [Sfx::TomLow, Sfx::TomHigh, Sfx::Snare][note.min(2)],
+        Card::LockIn => Sfx::Kick,
+        Card::Upstroke => Sfx::OpenHat,
+        Card::Push => Sfx::Rimshot,
+        Card::Clave | Card::CrossStick => Sfx::Clave,
+        Card::Sidestick => Sfx::Rim,
+        Card::Cowbell => Sfx::Cowbell,
     }
 }
 
@@ -222,6 +236,35 @@ mod tests {
             [Sfx::Rimshot, Sfx::GhostSnare, Sfx::OpenHat, Sfx::Choke]
         );
         assert_eq!(hit_sound(Move::Echo), Sfx::Whoosh);
+        let rewards: Vec<_> = [
+            Backbeat,
+            SteadyHands,
+            LockIn,
+            Upstroke,
+            Push,
+            Clave,
+            Sidestick,
+            Cowbell,
+            CrossStick,
+        ]
+        .map(|c| voice(c, 0))
+        .into();
+        assert_eq!(
+            rewards,
+            [
+                Sfx::Snare,
+                Sfx::HiHat,
+                Sfx::Kick,
+                Sfx::OpenHat,
+                Sfx::Rimshot,
+                Sfx::Clave,
+                Sfx::Rim,
+                Sfx::Cowbell,
+                Sfx::Clave
+            ]
+        );
+        let crescendo: Vec<_> = (0..3).map(|n| voice(Crescendo, n)).collect();
+        assert_eq!(crescendo, [Sfx::TomLow, Sfx::TomHigh, Sfx::Snare]);
     }
 
     #[test]

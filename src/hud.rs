@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 
 use bevy::prelude::*;
-use crypt_core::card::{Card, CardKind};
+use crypt_core::card::{Card, CardKind, Style};
 use crypt_core::combat::{
     Combat, CombatEvent, Grade, HAND_SIZE, Note, NoteState, Outcome, Owner, Phase, SLOTS,
 };
@@ -34,6 +34,7 @@ impl Plugin for HudPlugin {
                     draw_top_bar,
                     draw_side,
                     draw_overlay,
+                    draw_reward,
                 )
                     .chain()
                     .run_if(in_state(AppState::Run))
@@ -148,7 +149,179 @@ fn spawn_hud(mut commands: Commands, art: Res<Art>) {
                 right_panel(middle);
             });
             hand(root, &art);
+            reward_screen(root, &art);
         });
+}
+
+// The reward screen (card-rewards FR-005).
+
+#[derive(Component)]
+struct RewardScreen;
+#[derive(Component)]
+struct RewardIcon(usize);
+/// A line of an offered card: its title, its text or its style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    Title,
+    Text,
+    Style,
+}
+#[derive(Component)]
+struct RewardLine(usize, Line);
+#[derive(Component)]
+struct RewardFooter;
+
+fn reward_screen(root: &mut ChildSpawnerCommands, art: &Art) {
+    root.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            row_gap: Val::Px(26.0),
+            ..default()
+        },
+        BackgroundColor(palette::BACKGROUND.with_alpha(0.94)),
+        GlobalZIndex(10),
+        Visibility::Hidden,
+        RewardScreen,
+    ))
+    .with_children(|screen| {
+        screen.spawn(ui::text("ROOM CLEARED", 40.0, palette::GOLD));
+        screen.spawn(ui::text(
+            "Take a card into your deck",
+            20.0,
+            palette::SUBTLE,
+        ));
+        screen
+            .spawn(Node {
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(18.0),
+                ..default()
+            })
+            .with_children(|row| {
+                for i in 0..3 {
+                    reward_card(row, i, art);
+                }
+            });
+        screen.spawn((ui::text("", 18.0, palette::TEXT), RewardFooter));
+    });
+}
+
+fn reward_card(row: &mut ChildSpawnerCommands, i: usize, art: &Art) {
+    row.spawn((
+        Node {
+            width: Val::Px(300.0),
+            height: Val::Px(170.0),
+            border: UiRect::all(Val::Px(3.0)),
+            padding: UiRect::all(Val::Px(12.0)),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(8.0),
+            ..default()
+        },
+        BackgroundColor(palette::CARD),
+        BorderColor::all(palette::GOLD.with_alpha(0.6)),
+    ))
+    .with_children(|card| {
+        card.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(6.0),
+                right: Val::Px(10.0),
+                ..default()
+            },
+            ui::text(format!("{}", i + 1), 26.0, palette::GOLD),
+        ));
+        card.spawn((
+            ui::text("", 15.0, palette::TEXT),
+            RewardLine(i, Line::Style),
+        ));
+        card.spawn(Node {
+            flex_direction: FlexDirection::Row,
+            column_gap: Val::Px(10.0),
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .with_children(|top| {
+            top.spawn((
+                Node {
+                    width: Val::Px(48.0),
+                    height: Val::Px(48.0),
+                    ..default()
+                },
+                ImageNode::new(art.icon(Icon::Strike)),
+                RewardIcon(i),
+            ));
+            top.spawn((
+                ui::text("", 21.0, palette::TEXT),
+                RewardLine(i, Line::Title),
+            ));
+        });
+        card.spawn((
+            ui::text("", 15.0, palette::SUBTLE),
+            RewardLine(i, Line::Text),
+        ));
+    });
+}
+
+/// The colour a style is shown in.
+fn style_color(style: Option<Style>) -> Color {
+    match style {
+        Some(Style::Groove) => palette::GROOVE,
+        Some(Style::Syncopation) => palette::GOLD,
+        Some(Style::Control) => palette::BLOCK,
+        None => palette::SUBTLE,
+    }
+}
+
+/// What an offered card shows: its name and pattern, its text, and its
+/// style (card-rewards FR-005).
+fn reward_view(card: Card) -> (String, String, String) {
+    (
+        format!("{}  {}", card.name(), card.pattern_text()),
+        card.text().to_string(),
+        card.style().map_or("", Style::name).to_uppercase(),
+    )
+}
+
+fn reward_footer(deck: usize) -> String {
+    format!("Deck: {deck} cards      1-3: take a card      Backspace: skip")
+}
+
+fn draw_reward(
+    run: Res<RunState>,
+    art: Res<Art>,
+    mut screen: Query<&mut Visibility, With<RewardScreen>>,
+    mut icons: Query<(&RewardIcon, &mut ImageNode)>,
+    mut lines: Query<(&RewardLine, &mut Text, &mut TextColor), Without<RewardFooter>>,
+    mut footer: Query<&mut Text, (With<RewardFooter>, Without<RewardLine>)>,
+) {
+    let Ok(mut visibility) = screen.single_mut() else {
+        return;
+    };
+    let Some(cards) = run.reward else {
+        visibility.set_if_neq(Visibility::Hidden);
+        return;
+    };
+    visibility.set_if_neq(Visibility::Inherited);
+    for (icon, mut image) in &mut icons {
+        image.image = art.icon(Icon::for_card(cards[icon.0]));
+    }
+    for (&RewardLine(i, line), mut text, mut color) in &mut lines {
+        let (title, body, style) = reward_view(cards[i]);
+        let (value, tint) = match line {
+            Line::Title => (title, palette::TEXT),
+            Line::Text => (body, palette::SUBTLE),
+            Line::Style => (style, style_color(cards[i].style())),
+        };
+        set_text(&mut text, value);
+        color.0 = tint;
+    }
+    if let Ok(mut text) = footer.single_mut() {
+        set_text(&mut text, reward_footer(run.deck.len()));
+    }
 }
 
 fn top_bar(root: &mut ChildSpawnerCommands) {
@@ -585,6 +758,10 @@ fn collect_feedback(
                             format!("{} hits you for {amount}.", name(by))
                         }
                     }
+                }
+                CombatEvent::HpLost { amount } => {
+                    feedback.player_flash = Some(now);
+                    format!("You lose {amount} HP.")
                 }
                 CombatEvent::BlockGained { amount } => format!("+{amount} block."),
                 CombatEvent::EvadeGained => "You'll evade the next hit.".to_string(),
@@ -1095,7 +1272,7 @@ fn draw_side(
     } else {
         vec!["PERFORM".to_string(), "J: your notes  F: parry".to_string()]
     };
-    if let Some(notice) = run.notice {
+    if let Some(notice) = &run.notice {
         lines.push(format!("! {notice}"));
     }
     lines.push(format!(
@@ -1103,6 +1280,8 @@ fn draw_side(
         combat.draw_pile(),
         combat.discard_pile()
     ));
+    // card-rewards FR-006.
+    lines.push(format!("Deck {} cards", run.deck.len()));
     if let Ok(mut text) = status.single_mut() {
         set_text(&mut text, lines.join("\n"));
     }
@@ -1254,6 +1433,22 @@ mod tests {
         assert_eq!(cell_view(&c, 1).key, Some(("J", palette::GOLD)));
         c.place(1, 6).unwrap();
         assert_eq!(cell_view(&c, 7).key, None, "a rest");
+    }
+
+    #[test]
+    fn an_offered_card_shows_its_pattern_text_and_style() {
+        let (title, line, style) = reward_view(Upstroke);
+        assert_eq!(title, "Upstroke  .x.x");
+        assert_eq!(line, "Starts on a beat. 9 dmg");
+        assert_eq!(style, "SYNCOPATION");
+        assert_eq!(
+            reward_footer(11),
+            "Deck: 11 cards      1-3: take a card      Backspace: skip"
+        );
+        assert_ne!(
+            style_color(Some(Style::Groove)),
+            style_color(Some(Style::Control))
+        );
     }
 
     #[test]

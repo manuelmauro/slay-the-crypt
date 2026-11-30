@@ -1,7 +1,7 @@
 //! Groove (combat FR-018, FR-019).
 
 /// The Groove tier, ×1 to ×4.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Groove {
     tier: u8,
 }
@@ -15,6 +15,12 @@ impl Default for Groove {
 }
 
 impl Groove {
+    /// A Groove at `tier`, for tests.
+    #[cfg(test)]
+    pub(crate) const fn at(tier: u8) -> Self {
+        Groove { tier }
+    }
+
     pub fn tier(self) -> u8 {
         self.tier
     }
@@ -22,6 +28,13 @@ impl Groove {
     /// Extra damage on every Attack hit: one per tier above ×1 (combat FR-019).
     pub fn damage_bonus(self) -> u32 {
         u32::from(self.tier - 1)
+    }
+
+    /// One tier higher, capped at ×4 (card-rewards FR-011).
+    pub fn raised(self) -> Self {
+        Groove {
+            tier: (self.tier + 1).min(MAX_TIER),
+        }
     }
 
     /// Settles one measure (combat FR-018). `clean` is whether every judged
@@ -71,6 +84,13 @@ mod tests {
         let mut g = at(3);
         g.settle(true, true);
         assert_eq!(g.tier(), 1);
+    }
+
+    #[test]
+    fn raising_stops_at_four_and_tiers_order() {
+        assert_eq!(at(2).raised(), at(3));
+        assert_eq!(at(4).raised(), at(4));
+        assert!(at(1) < at(2));
     }
 
     #[test]

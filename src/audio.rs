@@ -415,6 +415,27 @@ pub fn one_shot(sfx: Sfx) -> Vec<f32> {
                 })
                 .collect()
         }
+        Sfx::Clave => (0..samples(0.08))
+            .map(|n| {
+                let t = seconds(n);
+                ((TAU * 2500.0 * t).sin() * 0.8 + (TAU * 1250.0 * t).sin() * 0.2)
+                    * (-t * 60.0).exp()
+                    * 0.7
+            })
+            .collect(),
+        Sfx::Cowbell => (0..samples(0.3))
+            .map(|n| {
+                let t = seconds(n);
+                let square = |f: f32| {
+                    if (TAU * f * t).sin() >= 0.0 {
+                        1.0
+                    } else {
+                        -1.0
+                    }
+                };
+                (square(540.0) + square(800.0)) * (-t * 14.0).exp() * 0.18
+            })
+            .collect(),
         Sfx::Squelch => sweep(
             &mut noise,
             0.22,

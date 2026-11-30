@@ -10,6 +10,7 @@ pub mod content;
 pub mod encounter;
 pub mod enemy;
 pub mod groove;
+pub mod reward;
 pub mod rng;
 pub mod timing;
 

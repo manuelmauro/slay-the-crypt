@@ -3,7 +3,9 @@
 use bevy::app::AppExit;
 use bevy::prelude::*;
 
+use crypt_core::card::{Card, Style};
 use crypt_core::content::TEMPOS;
+use crypt_core::reward::deck_list;
 
 use crate::conductor::Settings;
 use crate::run::{AppState, RunResult, RunState};
@@ -144,12 +146,44 @@ fn spawn_results(mut commands: Commands, run: Res<RunState>) {
                 s.spawn(ui::text(line, 24.0, palette::TEXT));
             }
             s.spawn(Node {
-                height: Val::Px(24.0),
+                height: Val::Px(8.0),
+                ..default()
+            });
+            s.spawn(ui::text(
+                format!("DECK ({} cards)", run.deck.len()),
+                20.0,
+                palette::GOLD,
+            ));
+            for line in deck_lines(&run.deck) {
+                s.spawn(ui::text(line, 17.0, palette::SUBTLE));
+            }
+            s.spawn(Node {
+                height: Val::Px(16.0),
                 ..default()
             });
             spawn_menu(s, &choices);
         });
     commands.insert_resource(Menu { choices, index: 0 });
+}
+
+/// card-rewards FR-007: one line per group of the deck, the starter cards
+/// first, then each style's.
+fn deck_lines(deck: &[Card]) -> Vec<String> {
+    deck_list(deck)
+        .into_iter()
+        .map(|group| {
+            let cards: Vec<String> = group
+                .cards
+                .iter()
+                .map(|&(card, n)| match n {
+                    1 => card.name().to_string(),
+                    _ => format!("{} x{n}", card.name()),
+                })
+                .collect();
+            let label = group.style.map_or("Basics", Style::name);
+            format!("{label}: {}", cards.join(", "))
+        })
+        .collect()
 }
 
 /// Moves the selection; returns the confirmed choice, if any.
@@ -250,6 +284,21 @@ mod tests {
         assert_eq!(step_tempo(70, false), 70);
         assert_eq!(cycle_tempo(80), 90);
         assert_eq!(cycle_tempo(90), 70);
+    }
+
+    #[test]
+    fn the_deck_is_listed_by_group() {
+        use crypt_core::card::Card::*;
+        let mut deck = crypt_core::card::starter_deck();
+        deck.extend([Cowbell, Push, Cowbell]);
+        assert_eq!(
+            deck_lines(&deck),
+            [
+                "Basics: Stick Strike x4, Guard Roll x3, Kick Drum, Snare Roll, Drum Fill",
+                "Syncopation: Push",
+                "Control: Cowbell x2",
+            ]
+        );
     }
 
     #[test]

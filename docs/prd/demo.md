@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Rhythm Deckbuilder Demo
-description: 'A playable vertical slice: the Drummer''s starter deck fighting through two rooms of The Basement at a chosen tempo, with calibration, count-in, Groove, victory and defeat.'
+description: 'A playable vertical slice: the Drummer''s deck fighting through two rooms of The Basement at a chosen tempo, taking a card reward between rooms, with calibration, count-in, Groove, victory and defeat.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -40,7 +40,8 @@ more characters before answering that would be building on a guess.
 
 A vertical slice with one character, one zone and one song. The Drummer takes
 the starter deck (`drummer-starter-deck`) through the two hand-authored rooms
-of The Basement (`basement-encounters`). The rooms are populated by the zone's
+of The Basement (`basement-encounters`), taking a card into the deck
+after the first (`card-rewards`). The rooms are populated by the zone's
 three enemies (`basement-enemies`) and played under the beat rules
 (`beat-and-timing`) and the combat rules (`combat`). The demo has a title
 screen, a calibration screen and a victory or defeat screen, and nothing else.
@@ -54,22 +55,24 @@ screen, a calibration screen and a victory or defeat screen, and nothing else.
 - **FR-002** **Calibrate** opens the calibration screen (`beat-and-timing`
   FR-010, FR-011) and returns to the title screen when it is done.
 - **FR-003** **Start** begins a run. A run is room 1 and then room 2 of
-  `basement-encounters`, in that order.
-- **FR-004** At the start of each room, the player's deck is rebuilt from the
-  full starter deck and shuffled (`combat` FR-005), block is 0, Groove is ×1,
-  and the first turn's composing phase begins.
+  `basement-encounters`, in that order, with a card reward after room 1
+  (`card-rewards` FR-003).
+- **FR-004** At the start of each room, the run's deck (`card-rewards` FR-001)
+  is shuffled (`combat` FR-005), block is 0, Groove is ×1, and the first
+  turn's composing phase begins.
   HP is 30 at the start of room 1 and carries over unchanged into room 2.
 - **FR-005** When a room is cleared or the player is defeated, the rest of
   that measure still plays: the playhead runs to the end of the bar, a banner
   over the staff says **ROOM CLEARED** with the gold gained, or **DEFEATED**,
   and the player's cards still on the staff are shown dimmed and have no
   effect. Keys other than Escape do nothing until the measure ends. Then, after
-  room 1, room 2 begins in its first composing phase; after room 2, the victory
+  room 1, the card reward is offered (`card-rewards` FR-003, FR-004) and room
+  2 follows it; after room 2, the victory
   screen opens (FR-006); after a defeat, the defeat screen opens (FR-007). The
   music keeps playing throughout.
 - **FR-006** When room 2 has been cleared (FR-005), the victory screen shows: turns taken in
-  each room, HP remaining, total gold, and the number of Perfect, Good and Miss
-  grades over the whole run. From there the player returns to the title screen.
+  each room, HP remaining, total gold, the number of Perfect, Good and Miss
+  grades over the whole run, and the deck (`card-rewards` FR-007). From there the player returns to the title screen.
 - **FR-007** When the player's HP reaches 0, the run ends: after the measure
   (FR-005), the defeat screen shows the same statistics as FR-006, counted up to that note.
   It offers **Retry**, which starts a new run from room 1, and **Title**.
@@ -91,8 +94,7 @@ screen, a calibration screen and a victory or defeat screen, and nothing else.
 These ideas are part of the game's direction but are out of the demo:
 
 - the map, and fights, elites, shops, events and rest sites as map nodes;
-- card rewards, card removal, relics and gold spending (gold is earned and
-  shown only);
+- card removal, relics and gold spending (gold is earned and shown only);
 - characters other than the Drummer, and zones other than The Basement;
 - bosses, elites and tempo changes between fight phases;
 - the song-length timer and its Encore phase (the song loops for as long as a

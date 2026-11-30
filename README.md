@@ -31,10 +31,15 @@ parry the enemies' with F.
 | F            |                                       | Parry enemy notes       |
 | Esc          | Pause                                 | Pause; resuming counts you back in |
 
-Some cards care where they sit: Rimshot only fits between the beats, Ghost
-Note boosts the card right after it, Breath hits harder after a silence, and
-Cymbal Choke cancels the enemy note right after it. In room 2 an Echo Wisp
-strikes just after your first note, wherever you put it.
+You start with ten basic cards. After each cleared room you take one of three
+cards into your deck (keys 1-3, or Backspace to skip), one from each style:
+**Groove** cards grow with clean play, **Syncopation** cards live between the
+beats and in the silences, and **Control** cards cancel, move and punish the
+enemies' notes. Many care where they sit: Rimshot only fits between the
+beats, Ghost Note boosts the card right after it, Breath hits harder after a
+silence, and Cymbal Choke cancels the enemy note right after it. The deck you
+built is listed at the end of the run. In room 2 an Echo Wisp strikes just
+after your first note, wherever you put it.
 
 A card lands on its last note. A Miss fails only that card. If every note so
 far was clean, your last card is a finisher and adds 3. A Perfect parry blocks the hit and counters for 2, a Good one
