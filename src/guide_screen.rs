@@ -54,6 +54,13 @@ pub fn start(seen: &mut GuideSeen) -> Option<Guide> {
     Some(Guide::new(AppState::Run))
 }
 
+/// How to Play on the title screen: the guide, leaving to the title, and
+/// Start no longer opens it (onboarding FR-001, FR-002).
+pub fn how_to_play(seen: &mut GuideSeen) -> Guide {
+    seen.0 = true;
+    Guide::new(AppState::Title)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GuideKey {
     Next,
@@ -250,6 +257,18 @@ mod tests {
         let mut seen = GuideSeen::default();
         assert_eq!(start(&mut seen), Some(Guide::new(AppState::Run)));
         assert_eq!(start(&mut seen), None, "later Starts go straight in");
+    }
+
+    #[test]
+    fn reading_the_guide_from_the_title_spares_start_from_it() {
+        let mut seen = GuideSeen::default();
+        assert_eq!(how_to_play(&mut seen), Guide::new(AppState::Title));
+        assert_eq!(start(&mut seen), None);
+        assert_eq!(
+            how_to_play(&mut seen),
+            Guide::new(AppState::Title),
+            "always opens"
+        );
     }
 
     #[test]
