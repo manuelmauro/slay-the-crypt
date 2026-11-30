@@ -188,19 +188,19 @@ impl Card {
         self.pattern().len() as u8
     }
 
-    /// Whether it must start on a beat: slot 1, 3, 5 or 7
+    /// Whether it must start on an odd beat: slot 1, 3, 5 or 7
     /// (drummer-starter-deck FR-002, card-rewards FR-012).
     pub const fn starts_on_a_beat(self) -> bool {
         matches!(self, Card::KickDrum | Card::Upstroke)
     }
 
-    /// Whether it must sit on an off-beat: slot 2, 4, 6 or 8
+    /// Whether it must sit on an even beat: slot 2, 4, 6 or 8
     /// (drummer-starter-deck FR-006, card-rewards FR-013).
     pub const fn on_an_off_beat(self) -> bool {
         matches!(self, Card::Rimshot | Card::Push)
     }
 
-    /// Whether it must sit on beat 2 or 4: slot 3 or 7 (card-rewards FR-008).
+    /// Whether it must sit on beat 3 or 7: slot 3 or 7 (card-rewards FR-008).
     pub const fn on_the_backbeat(self) -> bool {
         matches!(self, Card::Backbeat)
     }
@@ -249,16 +249,16 @@ impl Card {
             Card::KickDrum => "On 1: 7 + stagger. Else 3",
             Card::SnareRoll => "5 dmg to every enemy",
             Card::DrumFill => "Evade. Next attack +3",
-            Card::Rimshot => "Off-beat only. 6 dmg",
+            Card::Rimshot => "Even beats only. 6 dmg",
             Card::GhostNote => "Next card +2 dmg/block",
             Card::Breath => "2 dmg, +2 per rest before",
             Card::CymbalChoke => "Cancel the next enemy note",
-            Card::Backbeat => "Beat 2/4. 3 dmg, +2/Groove",
+            Card::Backbeat => "Beat 3/7. 3 dmg, +2/Groove",
             Card::SteadyHands => "3 block, +2 per Groove tier",
             Card::Crescendo => "5 dmg. Clean so far: 10",
             Card::LockIn => "Groove can't fall this bar",
-            Card::Upstroke => "Starts on a beat. 9 dmg",
-            Card::Push => "Off-beat. 10 dmg; miss -3 HP",
+            Card::Upstroke => "Starts on an odd beat. 9 dmg",
+            Card::Push => "Even beat. 10 dmg; miss -3HP",
             Card::Clave => "15 dmg. Fills the measure",
             Card::Sidestick => "Parries deal +3 back",
             Card::Cowbell => "2 dmg and stagger",
@@ -460,16 +460,16 @@ mod tests {
                 "On 1: 7 + stagger. Else 3",
                 "5 dmg to every enemy",
                 "Evade. Next attack +3",
-                "Off-beat only. 6 dmg",
+                "Even beats only. 6 dmg",
                 "Next card +2 dmg/block",
                 "2 dmg, +2 per rest before",
                 "Cancel the next enemy note",
-                "Beat 2/4. 3 dmg, +2/Groove",
+                "Beat 3/7. 3 dmg, +2/Groove",
                 "3 block, +2 per Groove tier",
                 "5 dmg. Clean so far: 10",
                 "Groove can't fall this bar",
-                "Starts on a beat. 9 dmg",
-                "Off-beat. 10 dmg; miss -3 HP",
+                "Starts on an odd beat. 9 dmg",
+                "Even beat. 10 dmg; miss -3HP",
                 "15 dmg. Fills the measure",
                 "Parries deal +3 back",
                 "2 dmg and stagger",

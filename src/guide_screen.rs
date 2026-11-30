@@ -308,7 +308,7 @@ mod tests {
     fn a_measure_of_examples_is_headed_by_count() {
         let measure = &pages()[0].examples;
         assert_eq!(example_header(measure, 0), "1");
-        assert_eq!(example_header(measure, 7), "4&");
+        assert_eq!(example_header(measure, 7), "8");
         assert_eq!(example_caption(measure, 0), "");
     }
 

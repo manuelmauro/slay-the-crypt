@@ -9,7 +9,7 @@ use crypt_core::card::{Card, CardKind, Style};
 use crypt_core::combat::{
     Combat, CombatEvent, Grade, HAND_SIZE, Note, NoteState, Outcome, Owner, Phase, SLOTS,
 };
-use crypt_core::content::{BEATS_PER_MEASURE, MAX_ENEMIES, PLAYER_MAX_HP};
+use crypt_core::content::{BEATS_PER_MEASURE, BEATS_PER_SLOT, MAX_ENEMIES, PLAYER_MAX_HP};
 use crypt_core::encounter::Step;
 use crypt_core::enemy::{EnemyId, EnemyKind, Move};
 use crypt_core::guide::{Example, count, counts};
@@ -1069,11 +1069,11 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
 /// Where the playhead is drawn, in pixels from the staff's left edge: over a
 /// slot's centre exactly at that slot's time (beat-and-timing FR-015). `None`
 /// outside the measure.
-fn playhead_x(slot_one: f64, measure_end: f64, eighth: f64, visual: f64) -> Option<f32> {
-    if visual < slot_one - eighth / 2.0 || visual > measure_end {
+fn playhead_x(slot_one: f64, measure_end: f64, slot_len: f64, visual: f64) -> Option<f32> {
+    if visual < slot_one - slot_len / 2.0 || visual > measure_end {
         return None;
     }
-    let slots = ((visual - slot_one) / eighth) as f32;
+    let slots = ((visual - slot_one) / slot_len) as f32;
     let x = CELL_WIDTH / 2.0 + slots * CELL_PITCH;
     Some(x.clamp(
         0.0,
@@ -1151,7 +1151,14 @@ fn draw_staff(
             _ => (run.encounter.slot_time(1), run.encounter.measure_end()),
         };
         let x = sweeping
-            .then(|| playhead_x(slot_one, end, run.beat_seconds / 2.0, visual))
+            .then(|| {
+                playhead_x(
+                    slot_one,
+                    end,
+                    run.beat_seconds * f64::from(BEATS_PER_SLOT),
+                    visual,
+                )
+            })
             .flatten();
         match x {
             Some(x) => {
@@ -1537,7 +1544,7 @@ mod tests {
         c.place(1, 6).unwrap();
         let v = place_view(&c, 1, 1);
         assert_eq!(v.card, Some(GuardRoll));
-        assert_eq!(v.line, "on the staff at 3&");
+        assert_eq!(v.line, "on the staff at 6");
         assert!(!v.lit);
         // The deck only had three cards: places 4 and 5 are empty.
         assert_eq!(place_view(&c, 3, 1).card, None);
@@ -1584,7 +1591,7 @@ mod tests {
     fn an_offered_card_shows_its_pattern_text_and_style() {
         let (title, line, style) = reward_view(Upstroke);
         assert_eq!(title, "Upstroke  .x.x");
-        assert_eq!(line, "Starts on a beat. 9 dmg");
+        assert_eq!(line, "Starts on an odd beat. 9 dmg");
         assert_eq!(style, "SYNCOPATION");
         assert_eq!(
             reward_footer(11),
@@ -1610,11 +1617,11 @@ mod tests {
         let c = combat();
         assert_eq!(
             enemy_lines(&c, 0),
-            "Bat  HP 4/4\nSwoop 2 on 2, parry F\nAirborne; open on 2& 3"
+            "Bat  HP 4/4\nSwoop 2 on 3, parry F\nAirborne; open on 4 5"
         );
         assert_eq!(
             enemy_lines(&c, 1),
-            "Skeleton  HP 8/8\nStrike 5 on 3, parry F"
+            "Skeleton  HP 8/8\nStrike 5 on 5, parry F"
         );
         assert_eq!(
             enemy_lines(&c, 2),
@@ -1628,7 +1635,7 @@ mod tests {
         let mut c = Combat::with_draw_order(&room, vec![StickStrike], 30);
         assert_eq!(
             enemy_lines(&c, 0),
-            "Bone Drummer  HP 40/40\nCall 2 on 1 2, parry F\nAnswer on 3 4 only\nElse solo 6 - phase 1"
+            "Bone Drummer  HP 40/40\nCall 2 on 1 3, parry F\nAnswer on 5 7 only\nElse solo 6 - phase 1"
         );
         assert_eq!(cell_view(&c, 5).text, "answer");
         assert_eq!(cell_view(&c, 6).text, "");
@@ -1677,7 +1684,7 @@ mod tests {
             "Echo Wisp  HP 7/7\nEcho 3 on 1, parry F\nEchoes your first note"
         );
         c.place(0, 5).unwrap();
-        assert!(enemy_lines(&c, 1).contains("Echo 3 on 3&, parry F"));
+        assert!(enemy_lines(&c, 1).contains("Echo 3 on 6, parry F"));
         assert_eq!(cell_view(&c, 6).text, "Wisp\nEcho 3");
     }
 }

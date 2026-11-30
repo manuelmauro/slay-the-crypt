@@ -16,6 +16,13 @@ pub fn beat_seconds(bpm: u32) -> f64 {
 /// Beats in a measure (4/4, beat-and-timing FR-001).
 pub const BEATS_PER_MEASURE: u32 = 4;
 
+/// Beats each staff slot lasts: one quarter note per slot, so the 8-slot
+/// staff spans two measures (beat-and-timing FR-002).
+pub const BEATS_PER_SLOT: u32 = 1;
+
+/// Beats the performed staff lasts, from slot 1 to its end.
+pub const STAFF_BEATS: u32 = crate::combat::SLOTS as u32 * BEATS_PER_SLOT;
+
 /// The player's maximum and starting HP (combat FR-002, demo FR-004).
 pub const PLAYER_MAX_HP: u32 = 30;
 
