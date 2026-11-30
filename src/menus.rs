@@ -9,7 +9,7 @@ use crypt_core::content::TEMPOS;
 use crypt_core::reward::deck_list;
 
 use crate::conductor::Settings;
-use crate::guide_screen::{self, Guide, GuideSeen};
+use crate::guide_screen::{self, GuideSeen};
 use crate::run::{AppState, RunResult, RunState};
 use crate::ui::{self, palette};
 
@@ -226,7 +226,7 @@ fn confirm(
             None => next.set(AppState::Run),
         },
         Choice::HowToPlay => {
-            commands.insert_resource(Guide::new(AppState::Title));
+            commands.insert_resource(guide_screen::how_to_play(seen));
             next.set(AppState::Guide);
         }
         Choice::Retry => next.set(AppState::Run),

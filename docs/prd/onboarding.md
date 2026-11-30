@@ -48,8 +48,8 @@ slot is always named by its count, as the staff labels it.
   Calibrate (`demo` FR-001). It opens the guide on its first page, and
   leaving the guide returns to the title screen.
 - **FR-002** The first time **Start** is chosen in a session, the guide opens
-  first, and leaving it begins the run. Later Starts, and Retry, begin the
-  run at once.
+  first, and leaving it begins the run, unless the guide was already opened
+  from the title screen. Later Starts, and Retry, begin the run at once.
 - **FR-003** The guide shows one page at a time with its title, its number
   out of the total, and the keys. Right or Enter goes to the next page, and
   Enter on the last page leaves the guide. Left goes back a page, stopping at
