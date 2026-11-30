@@ -68,6 +68,10 @@ pub enum PlaceError {
     Overlaps,
     OnEnemyNote,
     NotOnABeat,
+    /// Rimshot off an off-beat (drummer-starter-deck FR-006).
+    NotOffBeat,
+    /// Cymbal Choke not right before an enemy note (drummer-starter-deck FR-009).
+    NotBeforeEnemyNote,
 }
 
 /// A card placed on the staff.
@@ -236,6 +240,9 @@ pub struct Combat {
     phase: Phase,
     /// Drum Fill's bonus (drummer-starter-deck FR-004).
     fill: Option<u32>,
+    /// Ghost Note's bonus: the slot the boosted card starts on, and the
+    /// bonus (drummer-starter-deck FR-007).
+    ghost: Option<(u8, u32)>,
     /// Whether a judged note was Missed this measure (combat FR-018).
     missed: bool,
     lost_hp: bool,
@@ -279,6 +286,7 @@ impl Combat {
             turn: 0,
             phase: Phase::Composing,
             fill: None,
+            ghost: None,
             missed: false,
             lost_hp: false,
             base_gold: room.base_gold,
@@ -379,6 +387,7 @@ impl Combat {
         self.turn += 1;
         self.phase = Phase::Composing;
         self.placements.clear();
+        self.ghost = None;
         self.missed = false;
         self.lost_hp = false;
         events.push(CombatEvent::TurnBegan { turn: self.turn });
@@ -408,6 +417,57 @@ impl Combat {
                 })
             })
             .collect();
+        self.write_reactive();
+    }
+
+    /// Whether `note` belongs to an enemy whose notes follow the staff
+    /// (basement-enemies FR-005).
+    fn is_reactive(&self, note: &Note) -> bool {
+        matches!(note.owner, Owner::Enemy(id, _) if self.enemy(id).is_some_and(Enemy::is_reactive))
+    }
+
+    /// basement-enemies FR-005: each Echo Wisp's Echo goes on the first slot
+    /// after the player's first note that holds no note, or the first free
+    /// slot of the staff when the player has placed none. Written again after
+    /// every placement and removal while composing.
+    fn write_reactive(&mut self) {
+        let reactive: Vec<bool> = self.notes.iter().map(|n| self.is_reactive(n)).collect();
+        let mut i = 0;
+        self.notes.retain(|_| {
+            i += 1;
+            !reactive[i - 1]
+        });
+        let first = self
+            .placements
+            .iter()
+            .flat_map(|p| p.note_slots().collect::<Vec<_>>())
+            .min();
+        // The first note's own slot is taken, so searching from it is the
+        // same as searching after it.
+        let from = first.unwrap_or(1);
+        let wisps: Vec<EnemyId> = self
+            .enemies
+            .iter()
+            .filter(|e| e.is_reactive())
+            .map(|e| e.id)
+            .collect();
+        for id in wisps {
+            let free = (from..=SLOTS).find(|&s| {
+                !self
+                    .placements
+                    .iter()
+                    .any(|p| p.note_slots().any(|n| n == s))
+                    // Only written while composing, when nothing has been removed.
+                    && !self.notes.iter().any(|n| n.slot == s)
+            });
+            if let Some(slot) = free {
+                self.notes.push(Note {
+                    slot,
+                    owner: Owner::Enemy(id, Move::Echo),
+                    state: NoteState::Pending,
+                });
+            }
+        }
     }
 
     /// Ends a performed measure and begins the next turn (combat FR-006, FR-014).
@@ -456,6 +516,17 @@ impl Combat {
         if card.starts_on_a_beat() && start.is_multiple_of(2) {
             return Err(PlaceError::NotOnABeat);
         }
+        if card.on_an_off_beat() && !start.is_multiple_of(2) {
+            return Err(PlaceError::NotOffBeat);
+        }
+        if card.before_an_enemy_note()
+            && !self
+                .notes
+                .iter()
+                .any(|n| n.slot == start + 1 && matches!(n.owner, Owner::Enemy(..)))
+        {
+            return Err(PlaceError::NotBeforeEnemyNote);
+        }
         if (start..=end).any(|s| self.placements.iter().any(|p| p.covers(s))) {
             return Err(PlaceError::Overlaps);
         }
@@ -468,10 +539,11 @@ impl Combat {
             resolved: false,
             worst: None,
         };
-        if probe
-            .note_slots()
-            .any(|s| self.notes.iter().any(|n| n.slot == s))
-        {
+        if probe.note_slots().any(|s| {
+            self.notes
+                .iter()
+                .any(|n| n.slot == s && !self.is_reactive(n))
+        }) {
             return Err(PlaceError::OnEnemyNote);
         }
         Ok(())
@@ -496,6 +568,7 @@ impl Combat {
             resolved: false,
             worst: None,
         });
+        self.write_reactive();
         Ok(self.placements.len() - 1)
     }
 
@@ -506,6 +579,7 @@ impl Combat {
         }
         let p = self.placements.remove(index);
         self.hand[p.place] = Some(p.card);
+        self.write_reactive();
         true
     }
 
@@ -630,6 +704,11 @@ impl Combat {
         let p = &mut self.placements[card];
         p.failed = true;
         events.push(CombatEvent::CardFailed { card: p.card });
+        // drummer-starter-deck FR-007: a boosted card that fails loses the bonus.
+        let start = p.start;
+        if self.ghost.is_some_and(|(s, _)| s == start) {
+            self.ghost = None;
+        }
         for n in &mut self.notes {
             if n.owner == Owner::Player(card) && n.is_pending() {
                 n.state = NoteState::Skipped;
@@ -650,10 +729,29 @@ impl Combat {
         if finisher {
             events.push(CombatEvent::Finisher { card: p.card });
         }
-        let extra = if finisher { FINISHER_BONUS } else { 0 };
+        // drummer-starter-deck FR-007: a ghost bonus for the card on its slot.
+        let ghost = match self.ghost {
+            Some((start, bonus)) if start == p.start => {
+                self.ghost = None;
+                bonus
+            }
+            _ => 0,
+        };
+        let extra = if finisher { FINISHER_BONUS } else { 0 } + ghost;
         let perfect = grade == Grade::Perfect;
         match p.card {
-            Card::StickStrike | Card::KickDrum => self.attack(p, slot, perfect, extra, events),
+            Card::StickStrike | Card::KickDrum | Card::Rimshot | Card::Breath => {
+                self.attack(p, slot, perfect, extra, events)
+            }
+            Card::GhostNote => {
+                let bonus = if perfect {
+                    card::GHOST_BONUS_PERFECT
+                } else {
+                    card::GHOST_BONUS
+                };
+                self.ghost = Some((p.start + 1, bonus));
+            }
+            Card::CymbalChoke => self.choke(p.start + 1, perfect, events),
             Card::GuardRoll => {
                 let amount =
                     card::GUARD_BLOCK + if perfect { card::GUARD_PERFECT } else { 0 } + extra;
@@ -709,21 +807,55 @@ impl Combat {
             return;
         }
         let downbeat = p.start == 1;
-        let (base, bonus) = if p.card == Card::KickDrum {
-            let base = if downbeat {
-                card::KICK_DOWNBEAT_DAMAGE
-            } else {
-                card::KICK_OFFBEAT_DAMAGE
-            };
-            (base, card::KICK_PERFECT)
-        } else {
-            (card::STRIKE_DAMAGE, card::STRIKE_PERFECT)
+        let (base, bonus) = match p.card {
+            Card::KickDrum if downbeat => (card::KICK_DOWNBEAT_DAMAGE, card::KICK_PERFECT),
+            Card::KickDrum => (card::KICK_OFFBEAT_DAMAGE, card::KICK_PERFECT),
+            Card::Rimshot => (card::RIMSHOT_DAMAGE, card::RIMSHOT_PERFECT),
+            Card::Breath => (
+                card::BREATH_DAMAGE + card::BREATH_PER_REST * self.empty_before(p.start),
+                card::BREATH_PERFECT,
+            ),
+            _ => (card::STRIKE_DAMAGE, card::STRIKE_PERFECT),
         };
         let amount =
             base + if perfect { bonus } else { 0 } + fill + self.groove.damage_bonus() + extra;
         let survived = self.damage_enemy(target, amount, events);
         if p.card == Card::KickDrum && downbeat && survived {
             self.stagger(target, slot, events);
+        }
+    }
+
+    /// drummer-starter-deck FR-008: the empty slots right before `slot`, back
+    /// to the nearest one holding a note or the start of the staff.
+    fn empty_before(&self, slot: u8) -> u32 {
+        (1..slot)
+            .rev()
+            .take_while(|&s| {
+                !self
+                    .notes
+                    .iter()
+                    .any(|n| n.slot == s && n.state != NoteState::Removed)
+            })
+            .count() as u32
+    }
+
+    /// drummer-starter-deck FR-009: the enemy note on `slot`, if it has not
+    /// been judged, never happens; Perfect also deals its damage to its enemy.
+    fn choke(&mut self, slot: u8, perfect: bool, events: &mut Vec<CombatEvent>) {
+        let Some(i) = self
+            .notes
+            .iter()
+            .position(|n| n.slot == slot && n.is_pending() && matches!(n.owner, Owner::Enemy(..)))
+        else {
+            return;
+        };
+        let Owner::Enemy(id, by) = self.notes[i].owner else {
+            return;
+        };
+        self.notes[i].state = NoteState::Removed;
+        events.push(CombatEvent::NoteRemoved { enemy: id });
+        if perfect {
+            self.damage_enemy(id, by.damage(), events);
         }
     }
 
@@ -835,6 +967,21 @@ pub(crate) mod tests {
         slot: 0,
     };
 
+    /// Ten basic cards: four Stick Strikes, three Guard Rolls, a Kick Drum,
+    /// a Snare Roll and a Drum Fill, in that order.
+    const TEN: [Card; 10] = [
+        StickStrike,
+        StickStrike,
+        StickStrike,
+        StickStrike,
+        GuardRoll,
+        GuardRoll,
+        GuardRoll,
+        KickDrum,
+        SnareRoll,
+        DrumFill,
+    ];
+
     fn room(enemies: Vec<EnemySpec>) -> Room {
         Room {
             name: "test",
@@ -897,10 +1044,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_room_starts_composing_with_five_cards_and_the_enemy_notes() {
-        let c = fight(
-            vec![EnemySpec::bat(0), EnemySpec::skeleton(5)],
-            &crate::card::starter_deck(),
-        );
+        let c = fight(vec![EnemySpec::bat(0), EnemySpec::skeleton(5)], &TEN);
         assert_eq!(c.turn(), 1);
         assert_eq!(c.phase(), Phase::Composing);
         assert_eq!(c.cards_in_hand().len(), 5);
@@ -928,7 +1072,7 @@ pub(crate) mod tests {
 
     #[test]
     fn every_card_goes_to_the_discard_and_the_next_hand_is_drawn() {
-        let mut c = fight(vec![DUMMY], &crate::card::starter_deck());
+        let mut c = fight(vec![DUMMY], &TEN);
         put(&mut c, StickStrike, 1);
         perform_with(&mut c, |_| GOOD);
         let events = c.finish_turn();
@@ -985,7 +1129,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_next_hand_fills_every_place_in_order() {
-        let mut c = fight(vec![DUMMY], &crate::card::starter_deck());
+        let mut c = fight(vec![DUMMY], &TEN);
         c.place(1, 1).unwrap();
         perform_with(&mut c, |_| GOOD);
         c.finish_turn();
@@ -1439,7 +1583,7 @@ pub(crate) mod tests {
 
     #[test]
     fn groove_rises_on_a_clean_measure_and_falls_on_a_miss() {
-        let mut c = fight(vec![DUMMY], &crate::card::starter_deck());
+        let mut c = fight(vec![DUMMY], &TEN);
         perform_with(&mut c, |_| GOOD);
         c.finish_turn();
         assert_eq!(c.groove().tier(), 2, "an empty measure is clean");
@@ -1673,5 +1817,203 @@ pub(crate) mod tests {
         put(&mut c, DrumFill, 3);
         perform_with(&mut c, |s| if s < 3 { PERFECT } else { GOOD });
         assert_eq!(c.fill_bonus(), Some(3));
+    }
+
+    // drummer-starter-deck FR-006..FR-009: the positional cards. Each has a
+    // paired test: one card moved by one slot, opposite outcome.
+
+    #[test]
+    fn rimshot_sits_only_on_an_off_beat_and_deals_six() {
+        let c = fight(vec![DUMMY], &[Rimshot]);
+        assert_eq!(c.check_place(0, 2), Ok(()));
+        assert_eq!(c.check_place(0, 3), Err(PlaceError::NotOffBeat));
+        let mut c = fight(vec![DUMMY], &[Rimshot, StickStrike]);
+        put(&mut c, Rimshot, 2);
+        put(&mut c, StickStrike, 4); // takes the finisher
+        assert_eq!(damage_dealt(&perform_with(&mut c, |_| GOOD)), [6, 7]);
+        let mut c = fight(vec![DUMMY], &[Rimshot, StickStrike]);
+        put(&mut c, Rimshot, 2);
+        put(&mut c, StickStrike, 4);
+        let events = perform_with(&mut c, |s| if s == 2 { PERFECT } else { GOOD });
+        assert_eq!(damage_dealt(&events), [9, 7]);
+    }
+
+    #[test]
+    fn ghost_note_boosts_only_the_card_on_the_next_slot() {
+        let order = [GhostNote, StickStrike, StickStrike];
+        let mut c = fight(vec![DUMMY], &order);
+        put(&mut c, GhostNote, 1);
+        put(&mut c, StickStrike, 2);
+        put(&mut c, StickStrike, 5);
+        assert_eq!(damage_dealt(&perform_with(&mut c, |_| GOOD)), [6, 7]);
+        // Paired: one slot of gap, no bonus.
+        let mut c = fight(vec![DUMMY], &order);
+        put(&mut c, GhostNote, 1);
+        put(&mut c, StickStrike, 3);
+        put(&mut c, StickStrike, 5);
+        assert_eq!(damage_dealt(&perform_with(&mut c, |_| GOOD)), [4, 7]);
+        // A Perfect Ghost Note gives +4.
+        let mut c = fight(vec![DUMMY], &order);
+        put(&mut c, GhostNote, 1);
+        put(&mut c, StickStrike, 2);
+        put(&mut c, StickStrike, 5);
+        let events = perform_with(&mut c, |s| if s == 1 { PERFECT } else { GOOD });
+        assert_eq!(damage_dealt(&events), [8, 7]);
+    }
+
+    #[test]
+    fn ghost_note_adds_block_and_is_lost_when_its_card_fails() {
+        let mut c = fight(vec![DUMMY], &[GhostNote, GuardRoll, StickStrike]);
+        put(&mut c, GhostNote, 1);
+        put(&mut c, GuardRoll, 2);
+        put(&mut c, StickStrike, 5);
+        perform_with(&mut c, |_| GOOD);
+        assert_eq!(c.player().block, 6);
+        let mut c = fight(vec![DUMMY], &[GhostNote, StickStrike, StickStrike]);
+        put(&mut c, GhostNote, 1);
+        put(&mut c, StickStrike, 2);
+        put(&mut c, StickStrike, 3);
+        let events = perform_with(&mut c, |s| if s == 2 { MISS } else { GOOD });
+        assert_eq!(
+            damage_dealt(&events),
+            [4],
+            "the bonus went with the failed card"
+        );
+        assert_eq!(c.ghost, None);
+    }
+
+    #[test]
+    fn breath_counts_the_empty_slots_right_before_it() {
+        // Slots 1 to 4 empty: 2 + 4 × 2, and 3 as the finisher.
+        let mut c = fight(vec![DUMMY], &[Breath]);
+        put(&mut c, Breath, 5);
+        assert_eq!(damage_dealt(&perform_with(&mut c, |_| GOOD)), [13]);
+        // Paired: a note on slot 3 leaves one empty slot.
+        let mut c = fight(vec![DUMMY], &[StickStrike, Breath]);
+        put(&mut c, StickStrike, 3);
+        put(&mut c, Breath, 5);
+        assert_eq!(damage_dealt(&perform_with(&mut c, |_| GOOD)), [4, 7]);
+        // A placed card's rest is empty; an enemy note is not.
+        let mut c = fight(vec![DUMMY], &[GuardRoll, Breath]);
+        put(&mut c, GuardRoll, 2);
+        put(&mut c, Breath, 5);
+        assert_eq!(damage_dealt(&perform_with(&mut c, |_| GOOD)), [9]);
+        let mut c = fight(vec![EnemySpec::skeleton(3)], &[Breath]);
+        put(&mut c, Breath, 5);
+        let events = perform_with(&mut c, |s| if s == 3 { PERFECT } else { GOOD });
+        assert_eq!(damage_dealt(&events), [2, 7], "the counter, then 2 + 2 + 3");
+    }
+
+    #[test]
+    fn cymbal_choke_sits_before_an_enemy_note_and_cancels_it() {
+        let c = fight(vec![EnemySpec::skeleton(5)], &[CymbalChoke]);
+        assert_eq!(c.check_place(0, 4), Ok(()));
+        assert_eq!(c.check_place(0, 3), Err(PlaceError::NotBeforeEnemyNote));
+        let mut c = fight(vec![EnemySpec::skeleton(5)], &[CymbalChoke]);
+        put(&mut c, CymbalChoke, 4);
+        let events = perform_with(&mut c, |_| GOOD);
+        assert!(events.contains(&CombatEvent::NoteRemoved { enemy: EnemyId(0) }));
+        assert_eq!((c.player().hp, hp_of(&c, 0)), (30, Some(8)));
+        // Perfect: the Skeleton takes its own Strike.
+        let mut c = fight(vec![EnemySpec::skeleton(5)], &[CymbalChoke]);
+        put(&mut c, CymbalChoke, 4);
+        perform_with(&mut c, |_| PERFECT);
+        assert_eq!(hp_of(&c, 0), Some(3));
+        // Even SPLAT, which cannot be parried.
+        let mut c = fight(vec![EnemySpec::slime(1)], &[CymbalChoke]);
+        put(&mut c, CymbalChoke, 6);
+        perform_with(&mut c, |_| GOOD);
+        assert_eq!(c.player().hp, 30);
+    }
+
+    // basement-enemies FR-005
+
+    fn echo_slot(c: &Combat) -> Option<u8> {
+        c.notes()
+            .iter()
+            .find(|n| matches!(n.owner, Owner::Enemy(_, Move::Echo)))
+            .map(|n| n.slot)
+    }
+
+    #[test]
+    fn the_echo_follows_the_players_first_note() {
+        let mut c = fight(
+            vec![EnemySpec::wisp()],
+            &[StickStrike, StickStrike, SnareRoll],
+        );
+        assert_eq!(echo_slot(&c), Some(1), "no notes yet");
+        let first = put(&mut c, StickStrike, 3);
+        assert_eq!(echo_slot(&c), Some(4));
+        // It never blocks a placement: it moves on.
+        put(&mut c, StickStrike, 4);
+        assert_eq!(echo_slot(&c), Some(5));
+        c.unplace(first);
+        assert_eq!(echo_slot(&c), Some(5), "the first note is now on 4");
+        // With every slot after the first note taken, there is no Echo.
+        put(&mut c, SnareRoll, 5);
+        assert_eq!(echo_slot(&c), None);
+    }
+
+    #[test]
+    fn the_echo_lands_unless_parried_and_stays_put_once_performing() {
+        let mut c = fight(vec![EnemySpec::wisp()], &[]);
+        c.perform();
+        assert_eq!(echo_slot(&c), Some(1));
+        let events = perform_with(&mut c, |_| MISS);
+        assert!(events.contains(&CombatEvent::EnemyStruck {
+            enemy: EnemyId(0),
+            by: Move::Echo
+        }));
+        assert_eq!(c.player().hp, 27);
+        let mut c = fight(vec![EnemySpec::wisp()], &[]);
+        perform_with(&mut c, |_| PERFECT);
+        assert_eq!((c.player().hp, hp_of(&c, 0)), (30, Some(5)), "countered");
+    }
+
+    #[test]
+    fn a_dead_wisp_takes_its_echo_with_it() {
+        let mut c = fight(vec![EnemySpec::wisp()], &[KickDrum]);
+        put(&mut c, KickDrum, 1);
+        assert_eq!(echo_slot(&c), Some(2), "a rest holds no note");
+        let events = perform_with(&mut c, |_| GOOD);
+        assert!(events.contains(&CombatEvent::EnemyDied { enemy: EnemyId(0) }));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, CombatEvent::PlayerHit { .. }))
+        );
+    }
+
+    #[test]
+    fn the_echo_skips_other_enemies_notes() {
+        let mut c = fight(
+            vec![EnemySpec::skeleton(5), EnemySpec::wisp()],
+            &[StickStrike],
+        );
+        put(&mut c, StickStrike, 4);
+        assert_eq!(echo_slot(&c), Some(6), "slot 5 holds the Strike");
+    }
+
+    #[test]
+    fn cymbal_choke_cancels_only_the_note_right_after_it() {
+        // The Bat's Swoop on 6 still lands; only the Strike on 5 is cancelled.
+        let mut c = fight(
+            vec![EnemySpec::bat(1), EnemySpec::skeleton(5)],
+            &[CymbalChoke],
+        );
+        put(&mut c, CymbalChoke, 4);
+        perform_with(&mut c, |s| if s == 4 { GOOD } else { MISS });
+        assert_eq!(c.player().hp, 28);
+    }
+
+    #[test]
+    fn cymbal_choke_does_nothing_once_its_note_has_moved() {
+        // Kick Drum staggers the Skeleton first: its Strike moves from 5 to 7.
+        let mut c = fight(vec![EnemySpec::skeleton(5)], &[KickDrum, CymbalChoke]);
+        put(&mut c, KickDrum, 1);
+        put(&mut c, CymbalChoke, 4);
+        let events = perform_with(&mut c, |s| if s == 7 { MISS } else { GOOD });
+        assert!(!events.contains(&CombatEvent::NoteRemoved { enemy: EnemyId(0) }));
+        assert_eq!(c.player().hp, 25, "the moved Strike landed");
     }
 }

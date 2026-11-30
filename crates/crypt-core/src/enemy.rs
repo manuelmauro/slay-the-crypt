@@ -9,6 +9,8 @@ pub enum EnemyKind {
     Skeleton,
     /// basement-enemies FR-003.
     GreenSlime,
+    /// basement-enemies FR-005.
+    EchoWisp,
     /// A test stand-in with plenty of HP that writes no notes.
     #[cfg(test)]
     Dummy,
@@ -20,6 +22,7 @@ pub enum Move {
     Swoop,
     Strike,
     Splat,
+    Echo,
 }
 
 // basement-enemies FR-001..FR-003.
@@ -29,6 +32,8 @@ pub const SKELETON_HP: u32 = 8;
 pub const SKELETON_DAMAGE: u32 = 5;
 pub const SLIME_HP: u32 = 6;
 pub const SPLAT_DAMAGE: u32 = 4;
+pub const WISP_HP: u32 = 7;
+pub const ECHO_DAMAGE: u32 = 3;
 /// The slots of the Bat's Swoop, turn by turn (basement-enemies FR-001).
 const BAT_SWOOPS: [u8; 2] = [3, 6];
 /// The slot of the Slime's SPLAT, on every other turn (basement-enemies FR-003).
@@ -40,6 +45,7 @@ impl EnemyKind {
             EnemyKind::Bat => BAT_HP,
             EnemyKind::Skeleton => SKELETON_HP,
             EnemyKind::GreenSlime => SLIME_HP,
+            EnemyKind::EchoWisp => WISP_HP,
             #[cfg(test)]
             EnemyKind::Dummy => 99,
         }
@@ -50,6 +56,7 @@ impl EnemyKind {
             EnemyKind::Bat => "Bat",
             EnemyKind::Skeleton => "Skeleton",
             EnemyKind::GreenSlime => "Green Slime",
+            EnemyKind::EchoWisp => "Echo Wisp",
             #[cfg(test)]
             EnemyKind::Dummy => "Dummy",
         }
@@ -62,6 +69,7 @@ impl Move {
             Move::Swoop => BAT_DAMAGE,
             Move::Strike => SKELETON_DAMAGE,
             Move::Splat => SPLAT_DAMAGE,
+            Move::Echo => ECHO_DAMAGE,
         }
     }
 
@@ -75,6 +83,7 @@ impl Move {
             Move::Swoop => "Swoop",
             Move::Strike => "Strike",
             Move::Splat => "SPLAT",
+            Move::Echo => "Echo",
         }
     }
 }
@@ -109,6 +118,14 @@ impl EnemySpec {
         EnemySpec {
             kind: EnemyKind::GreenSlime,
             phase,
+            slot: 0,
+        }
+    }
+
+    pub const fn wisp() -> Self {
+        EnemySpec {
+            kind: EnemyKind::EchoWisp,
+            phase: 0,
             slot: 0,
         }
     }
@@ -151,6 +168,12 @@ impl Enemy {
             EnemyKind::GreenSlime if self.step % 2 == 1 => vec![(SPLAT_SLOT, Move::Splat)],
             _ => Vec::new(),
         }
+    }
+
+    /// Whether its notes follow the player's composition instead of a plan
+    /// (basement-enemies FR-005). Its note is written by the fight.
+    pub fn is_reactive(&self) -> bool {
+        self.kind == EnemyKind::EchoWisp
     }
 
     /// Whether it is a Slime winding up this turn.
@@ -218,6 +241,17 @@ mod tests {
     }
 
     #[test]
+    fn only_the_echo_wisp_is_reactive_and_writes_no_planned_notes() {
+        let wisp = Enemy::new(EnemyId(0), EnemySpec::wisp());
+        assert!(wisp.is_reactive());
+        assert!(wisp.notes().is_empty());
+        assert!(!wisp.winding_up());
+        assert!(!Enemy::new(EnemyId(0), EnemySpec::bat(0)).is_reactive());
+        assert_eq!((Move::Echo.name(), Move::Echo.damage()), ("Echo", 3));
+        assert!(Move::Echo.parryable());
+    }
+
+    #[test]
     fn moves_deal_their_damage_and_only_splat_cannot_be_parried() {
         let table: Vec<_> = [Move::Swoop, Move::Strike, Move::Splat]
             .map(|m| (m.name(), m.damage(), m.parryable()))
@@ -230,9 +264,22 @@ mod tests {
 
     #[test]
     fn enemies_are_named_as_in_the_prd() {
-        let table: Vec<_> = [EnemyKind::Bat, EnemyKind::Skeleton, EnemyKind::GreenSlime]
-            .map(|k| (k.name(), k.max_hp()))
-            .into();
-        assert_eq!(table, [("Bat", 4), ("Skeleton", 8), ("Green Slime", 6)]);
+        let table: Vec<_> = [
+            EnemyKind::Bat,
+            EnemyKind::Skeleton,
+            EnemyKind::GreenSlime,
+            EnemyKind::EchoWisp,
+        ]
+        .map(|k| (k.name(), k.max_hp()))
+        .into();
+        assert_eq!(
+            table,
+            [
+                ("Bat", 4),
+                ("Skeleton", 8),
+                ("Green Slime", 6),
+                ("Echo Wisp", 7)
+            ]
+        );
     }
 }

@@ -94,10 +94,12 @@ stops.
   when:
   - every slot it covers is on the staff (slot 8 or before);
   - none of its slots is covered by another placed card;
-  - none of its note slots holds an enemy note;
+  - none of its note slots holds an enemy note, except a **reactive** one,
+    which moves out of the way (`basement-enemies` FR-005);
   - its card's own placement rule, if any, is met.
 
-  The game refuses an invalid placement and the card stays in hand.
+  The game refuses an invalid placement and the card stays in hand. Reactive
+  enemy notes are written again after every placement and removal.
 - **FR-008** Each placed Attack card has a **target**, chosen while composing
   from the living enemies. It defaults to the leftmost enemy. If the target has
   died by the time the card resolves, the card hits the leftmost living enemy

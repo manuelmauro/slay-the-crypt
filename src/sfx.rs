@@ -26,10 +26,18 @@ pub enum Sfx {
     Screech,
     Crack,
     Squelch,
+    Rimshot,
+    /// Ghost Note's quiet snare.
+    GhostSnare,
+    OpenHat,
+    /// Cymbal Choke's cymbal cut short.
+    Choke,
+    /// The Echo Wisp's Echo.
+    Whoosh,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 12] = [
+    pub const ALL: [Sfx; 17] = [
         Sfx::Rim,
         Sfx::HiHat,
         Sfx::Kick,
@@ -42,6 +50,11 @@ impl Sfx {
         Sfx::Screech,
         Sfx::Crack,
         Sfx::Squelch,
+        Sfx::Rimshot,
+        Sfx::GhostSnare,
+        Sfx::OpenHat,
+        Sfx::Choke,
+        Sfx::Whoosh,
     ];
 }
 
@@ -71,6 +84,10 @@ pub fn voice(card: Card, note: usize) -> Sfx {
         Card::SnareRoll => Sfx::Snare,
         Card::DrumFill if note == 0 => Sfx::TomHigh,
         Card::DrumFill => Sfx::TomLow,
+        Card::Rimshot => Sfx::Rimshot,
+        Card::GhostNote => Sfx::GhostSnare,
+        Card::Breath => Sfx::OpenHat,
+        Card::CymbalChoke => Sfx::Choke,
     }
 }
 
@@ -80,6 +97,7 @@ pub fn hit_sound(by: Move) -> Sfx {
         Move::Swoop => Sfx::Screech,
         Move::Strike => Sfx::Crack,
         Move::Splat => Sfx::Squelch,
+        Move::Echo => Sfx::Whoosh,
     }
 }
 
@@ -196,6 +214,14 @@ mod tests {
             (voice(DrumFill, 0), voice(DrumFill, 1)),
             (Sfx::TomHigh, Sfx::TomLow)
         );
+        let positional: Vec<_> = [Rimshot, GhostNote, Breath, CymbalChoke]
+            .map(|c| voice(c, 0))
+            .into();
+        assert_eq!(
+            positional,
+            [Sfx::Rimshot, Sfx::GhostSnare, Sfx::OpenHat, Sfx::Choke]
+        );
+        assert_eq!(hit_sound(Move::Echo), Sfx::Whoosh);
     }
 
     #[test]
