@@ -105,11 +105,21 @@ fn footer(page: usize, count: usize, then: AppState) -> String {
     format!("Left/Right: turn the page      {enter}      {escape}")
 }
 
-/// What is written over an example cell: the count when the examples are a
-/// whole measure, else what the cell is.
+/// What is written over an example cell: its count when the examples are a
+/// whole measure, as on the staff, and else nothing.
 fn example_header(examples: &[Example], i: usize) -> String {
     if examples.len() == usize::from(SLOTS) {
-        return count(i as u8 + 1);
+        count(i as u8 + 1)
+    } else {
+        String::new()
+    }
+}
+
+/// What is written under an example cell when the examples are not a whole
+/// measure: what to do with it. Under the cell, so it never covers the key.
+fn example_caption(examples: &[Example], i: usize) -> String {
+    if examples.len() == usize::from(SLOTS) {
+        return String::new();
     }
     match examples[i] {
         Example::Enemy(_, m) if m.parryable() => "parry it",
@@ -216,8 +226,20 @@ fn draw_guide(
                 })
                 .with_children(|row| {
                     for (i, &example) in page.examples.iter().enumerate() {
-                        let header = example_header(&page.examples, i);
-                        spawn_example(row, &header, example_view(example), &art);
+                        row.spawn(Node {
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Center,
+                            row_gap: Val::Px(4.0),
+                            ..default()
+                        })
+                        .with_children(|column| {
+                            let header = example_header(&page.examples, i);
+                            spawn_example(column, &header, example_view(example), &art);
+                            let caption = example_caption(&page.examples, i);
+                            if !caption.is_empty() {
+                                column.spawn(ui::text(caption, 14.0, palette::SUBTLE));
+                            }
+                        });
                     }
                 });
             }
@@ -283,10 +305,15 @@ mod tests {
     }
 
     #[test]
-    fn examples_are_headed_by_count_or_by_what_they_are() {
+    fn a_measure_of_examples_is_headed_by_count() {
         let measure = &pages()[0].examples;
         assert_eq!(example_header(measure, 0), "1");
         assert_eq!(example_header(measure, 7), "4&");
+        assert_eq!(example_caption(measure, 0), "");
+    }
+
+    #[test]
+    fn a_few_examples_are_captioned_underneath_with_what_they_are() {
         let few = [
             Example::Enemy(EnemyKind::Skeleton, Move::Strike),
             Example::Enemy(EnemyKind::GreenSlime, Move::Splat),
@@ -294,7 +321,8 @@ mod tests {
             Example::Rest(Card::GuardRoll),
             Example::Empty,
         ];
-        let headers: Vec<String> = (0..few.len()).map(|i| example_header(&few, i)).collect();
-        assert_eq!(headers, ["parry it", "block it", "yours", "rest", ""]);
+        let captions: Vec<String> = (0..few.len()).map(|i| example_caption(&few, i)).collect();
+        assert_eq!(captions, ["parry it", "block it", "yours", "rest", ""]);
+        assert!((0..few.len()).all(|i| example_header(&few, i).is_empty()));
     }
 }
