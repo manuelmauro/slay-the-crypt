@@ -1,4 +1,5 @@
-//! The one source of randomness: the deck shuffle (pure-beat-stepped-combat-core).
+//! The one source of randomness: the deck shuffle and the card rewards
+//! (pure-beat-stepped-combat-core).
 
 /// SplitMix64, seeded per room.
 #[derive(Clone, Debug)]
@@ -18,7 +19,7 @@ impl SplitMix64 {
     }
 
     /// A value in `0..bound`. `bound` must be non-zero.
-    fn below(&mut self, bound: usize) -> usize {
+    pub fn below(&mut self, bound: usize) -> usize {
         (self.next_u64() % bound as u64) as usize
     }
 

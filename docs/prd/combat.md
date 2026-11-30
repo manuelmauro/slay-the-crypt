@@ -73,7 +73,8 @@ stops.
 
 ### Deck and hand
 
-- **FR-005** At the start of a room, the deck is shuffled into the draw pile
+- **FR-005** At the start of a room, the run's deck (`card-rewards` FR-001)
+  is shuffled into the draw pile
   and the discard pile is empty. The hand has five **places**, keyed **1** to
   **5**, each holding at most one card. At the start of each turn the player
   draws a card into each empty place, in order, until all five are filled or
@@ -128,6 +129,7 @@ stops.
   - a **Perfect** parry prevents all of its damage, and the enemy takes 2
     damage (a **counter**);
   - a **Good** parry halves its damage, rounded down;
+  - a counter bonus (`card-rewards` FR-015) adds to what a parry deals back;
   - a Miss lets all of its damage through.
 
   Parrying is independent of the player's cards: enemy notes are judged
@@ -138,7 +140,7 @@ stops.
   and the turn stops at that point. If the player reaches 0 HP, the run ends at
   once (`demo` FR-007).
 - **FR-014** At the end of the measure, all block and evade expire, an unused
-  fill bonus expires, the Groove for the measure is settled (FR-018), and the
+  fill bonus and any counter bonus expire, the Groove for the measure is settled (FR-018), and the
   next turn begins.
 
 ### Damage, block and evade
@@ -164,6 +166,8 @@ stops.
     unparryable enemy notes
     are not judged and do not count;
   - otherwise the tier falls by one, never below ×1.
+
+  Lock In changes this settling for its measure (`card-rewards` FR-011).
 - **FR-019** Every Attack card deals 1 extra damage for each Groove tier above
   ×1, to each enemy it hits.
 - **FR-020** **Gold.** When a room is cleared, the player gains the room's base
@@ -185,9 +189,9 @@ stops.
 
 - **FR-023** When the player's last card on the staff resolves, and every
   note judged in the measure so far was Perfect or Good, that card is a
-  **finisher**: an Attack deals 3 extra damage to each enemy it hits, and Guard
-  Roll gains 3 extra block. Drum Fill gains nothing extra, since no card of the
-  player's comes after it. Enemy notes judged after the finisher do not take it
+  **finisher**: an Attack deals 3 extra damage to each enemy it hits, and a
+  card that gains block gains 3 extra block. Any other Skill gains nothing
+  extra. Enemy notes judged after the finisher do not take it
   back.
 
 ## Non-Goals

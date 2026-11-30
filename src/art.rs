@@ -29,6 +29,16 @@ pub enum Icon {
     Breath,
     Choke,
     Echo,
+    Backbeat,
+    Steady,
+    Crescendo,
+    Lock,
+    Upstroke,
+    Push,
+    Clave,
+    Sidestick,
+    Cowbell,
+    CrossStick,
 }
 
 impl Icon {
@@ -43,6 +53,16 @@ impl Icon {
             Card::GhostNote => Icon::Ghost,
             Card::Breath => Icon::Breath,
             Card::CymbalChoke => Icon::Choke,
+            Card::Backbeat => Icon::Backbeat,
+            Card::SteadyHands => Icon::Steady,
+            Card::Crescendo => Icon::Crescendo,
+            Card::LockIn => Icon::Lock,
+            Card::Upstroke => Icon::Upstroke,
+            Card::Push => Icon::Push,
+            Card::Clave => Icon::Clave,
+            Card::Sidestick => Icon::Sidestick,
+            Card::Cowbell => Icon::Cowbell,
+            Card::CrossStick => Icon::CrossStick,
         }
     }
 
@@ -270,6 +290,46 @@ const ECHO: &[&str] = &[
     "c......c", ".c....c.", "..cwwc..", ".cwwwwc.", ".cwwwwc.", "..cwwc..", ".c....c.", "c......c",
 ];
 
+const BACKBEAT: &[&str] = &[
+    "..y..y..", ".y..y...", "y..y....", "aaaaaaaa", "awwwwwwa", "arararar", "awwwwwwa", "aaaaaaaa",
+];
+
+const STEADY: &[&str] = &[
+    ".s.s.s..", ".s.s.s..", ".s.s.s.s", ".sssss.s", ".sssssss", ".ssssss.", "..ssss..", "..ssss..",
+];
+
+const CRESCENDO: &[&str] = &[
+    "......pp", "....pp..", "..pp....", "pp......", "pp......", "..pp....", "....pp..", "......pp",
+];
+
+const LOCK: &[&str] = &[
+    "..aaaa..", ".a....a.", ".a....a.", "yyyyyyyy", "yyykkyyy", "yyykkyyy", "yyyykyyy", "yyyyyyyy",
+];
+
+const UPSTROKE: &[&str] = &[
+    "...oo...", "..oooo..", ".oooooo.", "...oo...", "...oo...", "...oo...", "o.o..o.o", "........",
+];
+
+const PUSH: &[&str] = &[
+    "....r...", "....rr..", "r.rrrrr.", "..rrrrrr", "r.rrrrr.", "....rr..", "....r...", "........",
+];
+
+const CLAVE: &[&str] = &[
+    "hh......", ".hh.....", "..hh....", "...hh...", "....hh..", ".oo..hh.", "oo....hh", "o.......",
+];
+
+const SIDESTICK: &[&str] = &[
+    "......hh", ".....hh.", "aaaahaaa", "awwhwwwa", "awhwwwwa", "ahrarara", "hwwwwwwa", "aaaaaaaa",
+];
+
+const COWBELL: &[&str] = &[
+    "...aa...", "..yyyy..", "..yyyy..", ".yyyyyy.", ".yyyyyy.", "yyyyyyyy", "yyyyyyyy", "...kk...",
+];
+
+const CROSS_STICK: &[&str] = &[
+    "h......h", ".h....h.", "..h..h..", "...hh...", "...hh...", "..h..h..", ".h....h.", "y......y",
+];
+
 const ARROW_UP: &[&str] = &[
     "...cc...", "..cccc..", ".cccccc.", "cccccccc", "...cc...", "...cc...", "...cc...", "...cc...",
 ];
@@ -308,6 +368,16 @@ fn load_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     icons.insert(Icon::Breath, add(BREATH));
     icons.insert(Icon::Choke, add(CHOKE));
     icons.insert(Icon::Echo, add(ECHO));
+    icons.insert(Icon::Backbeat, add(BACKBEAT));
+    icons.insert(Icon::Steady, add(STEADY));
+    icons.insert(Icon::Crescendo, add(CRESCENDO));
+    icons.insert(Icon::Lock, add(LOCK));
+    icons.insert(Icon::Upstroke, add(UPSTROKE));
+    icons.insert(Icon::Push, add(PUSH));
+    icons.insert(Icon::Clave, add(CLAVE));
+    icons.insert(Icon::Sidestick, add(SIDESTICK));
+    icons.insert(Icon::Cowbell, add(COWBELL));
+    icons.insert(Icon::CrossStick, add(CROSS_STICK));
     // A Swoop is a Fly turned upside down.
     let rows = rotate(ARROW_UP, 2);
     let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
@@ -329,8 +399,36 @@ mod tests {
     #[test]
     fn every_bitmap_is_rectangular_and_coloured() {
         for rows in [
-            PLAYER, BAT, SKELETON, SLIME, STRIKE, GUARD, KICK, SNARE, FILL, ARROW_UP, STAGGER, HIT,
-            WIND_UP, SPLAT, WISP, RIMSHOT, GHOST, BREATH, CHOKE, ECHO,
+            PLAYER,
+            BAT,
+            SKELETON,
+            SLIME,
+            STRIKE,
+            GUARD,
+            KICK,
+            SNARE,
+            FILL,
+            ARROW_UP,
+            STAGGER,
+            HIT,
+            WIND_UP,
+            SPLAT,
+            WISP,
+            RIMSHOT,
+            GHOST,
+            BREATH,
+            CHOKE,
+            ECHO,
+            BACKBEAT,
+            STEADY,
+            CRESCENDO,
+            LOCK,
+            UPSTROKE,
+            PUSH,
+            CLAVE,
+            SIDESTICK,
+            COWBELL,
+            CROSS_STICK,
         ] {
             let (w, h, data) = bitmap(rows);
             assert_eq!(data.len(), (w * h * 4) as usize);

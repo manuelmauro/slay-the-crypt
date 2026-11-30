@@ -61,6 +61,16 @@ written, over the song, without being judged.
   | Ghost Note   | a quiet snare                           |
   | Breath       | an open hi-hat                          |
   | Cymbal Choke | a cymbal cut short                      |
+  | Backbeat     | a snare                                 |
+  | Steady Hands | a closed hi-hat                         |
+  | Crescendo    | a low tom, a high tom, then a snare     |
+  | Lock In      | a kick                                  |
+  | Upstroke     | an open hi-hat on each note             |
+  | Push         | a rimshot                               |
+  | Clave        | a wooden click                          |
+  | Sidestick    | a rim click                             |
+  | Cowbell      | a cowbell                               |
+  | Cross Stick  | a wooden click                          |
 
 - **FR-002** A note's voice plays at the moment the note is judged Perfect or
   Good (`beat-and-timing` FR-006), that is, on the player's press. A Perfect
