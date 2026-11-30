@@ -4,6 +4,7 @@ mod art;
 mod audio;
 mod calibration_screen;
 mod conductor;
+mod display;
 mod guide_screen;
 mod hud;
 mod logging;
@@ -44,6 +45,7 @@ fn main() {
             audio::SynthPlugin,
             hud::HudPlugin,
             menus::MenuPlugin,
+            display::DisplayPlugin,
             guide_screen::GuidePlugin,
             calibration_screen::CalibrationPlugin,
             logging::DiagnosticsPlugin,

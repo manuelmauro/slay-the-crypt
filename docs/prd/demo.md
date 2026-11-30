@@ -50,8 +50,8 @@ or defeat screen, and nothing else.
 ## Requirements
 
 - **FR-001** Launching the game opens a title screen with **Start**, **How
-  to Play** (`onboarding` FR-001, FR-002), **Calibrate**, **Tempo** and
-  **Quit**. Tempo shows the chosen tempo and
+  to Play** (`onboarding` FR-001, FR-002), **Calibrate**, **Tempo**,
+  **Display** (FR-011) and **Quit**. Tempo shows the chosen tempo and
   steps through 70, 80 and 90 BPM with Left and Right, or Enter
   (`beat-and-timing` FR-001).
 - **FR-002** **Calibrate** opens the calibration screen (`beat-and-timing`
@@ -93,6 +93,14 @@ or defeat screen, and nothing else.
   beat within the measure, and the grade of each judged note.
 - **FR-010** Every card and enemy action is identified by an icon. Card text is
   at most one short line.
+
+- **FR-011** **Display.** The game runs in a window or fullscreen on the
+  display it is on. Display on the title screen shows the current mode and
+  Enter switches it; F11 switches it on any screen. Whatever the size of the
+  window or display, every screen is scaled uniformly from its 1280×720
+  layout to the largest size that fits, centred, so nothing is cut off or
+  stretched, and the background fills the rest. Resizing the window, or the
+  operating system's own fullscreen, scales it the same way.
 
 ## Non-Goals
 

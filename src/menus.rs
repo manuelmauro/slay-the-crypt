@@ -3,12 +3,14 @@
 
 use bevy::app::AppExit;
 use bevy::prelude::*;
+use bevy::window::{PrimaryWindow, WindowMode};
 
 use crypt_core::card::{Card, Style};
 use crypt_core::content::TEMPOS;
 use crypt_core::reward::deck_list;
 
 use crate::conductor::Settings;
+use crate::display;
 use crate::guide_screen::{self, GuideSeen};
 use crate::run::{AppState, RunResult, RunState};
 use crate::ui::{self, palette};
@@ -36,18 +38,20 @@ enum Choice {
     HowToPlay,
     Calibrate,
     Tempo,
+    Display,
     Quit,
     Retry,
     Title,
 }
 
 impl Choice {
-    fn label(self, settings: &Settings) -> String {
+    fn label(self, settings: &Settings, mode: WindowMode) -> String {
         match self {
             Choice::Start => "Start".into(),
             Choice::HowToPlay => "How to Play".into(),
             Choice::Calibrate => "Calibrate".into(),
             Choice::Tempo => format!("Tempo: {} BPM", settings.tempo),
+            Choice::Display => format!("Display: {}", display::mode_name(mode)),
             Choice::Quit => "Quit".into(),
             Choice::Retry => "Retry".into(),
             Choice::Title => "Title".into(),
@@ -86,7 +90,7 @@ fn spawn_menu(parent: &mut ChildSpawnerCommands, choices: &[Choice]) {
         parent.spawn((ui::text("", 30.0, palette::TEXT), MenuItem(i)));
     }
     parent.spawn(ui::text(
-        "Up/Down to choose, Enter to confirm, Left/Right for tempo",
+        "Up/Down to choose, Enter to confirm, Left/Right for tempo, F11 fullscreen",
         14.0,
         palette::SUBTLE,
     ));
@@ -98,6 +102,7 @@ fn spawn_title(mut commands: Commands) {
         Choice::HowToPlay,
         Choice::Calibrate,
         Choice::Tempo,
+        Choice::Display,
         Choice::Quit,
     ];
     commands
@@ -231,7 +236,7 @@ fn confirm(
         }
         Choice::Retry => next.set(AppState::Run),
         Choice::Calibrate => next.set(AppState::Calibration),
-        Choice::Tempo => {}
+        Choice::Tempo | Choice::Display => {}
         Choice::Title => next.set(AppState::Title),
         Choice::Quit => {
             exit.write(AppExit::Success);
@@ -239,7 +244,9 @@ fn confirm(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn navigate_title(
+    mut window: Query<&mut Window, With<PrimaryWindow>>,
     mut commands: Commands,
     mut seen: ResMut<GuideSeen>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -257,6 +264,12 @@ fn navigate_title(
     }
     match navigate(&keys, &mut menu) {
         Some(Choice::Tempo) => settings.tempo = cycle_tempo(settings.tempo),
+        // demo FR-011.
+        Some(Choice::Display) => {
+            if let Ok(mut window) = window.single_mut() {
+                display::toggle(&mut window);
+            }
+        }
         Some(choice) => confirm(choice, &mut commands, &mut seen, &mut next, &mut exit),
         None => {}
     }
@@ -278,20 +291,22 @@ fn navigate_results(
 fn draw_menu(
     menu: Option<Res<Menu>>,
     settings: Res<Settings>,
+    window: Query<&Window, With<PrimaryWindow>>,
     mut items: Query<(&MenuItem, &mut Text, &mut TextColor)>,
 ) {
     let Some(menu) = menu else {
         return;
     };
+    let mode = window.single().map_or(WindowMode::Windowed, |w| w.mode);
     for (item, mut text, mut color) in &mut items {
         let Some(choice) = menu.choices.get(item.0) else {
             continue;
         };
         let selected = item.0 == menu.index;
         let label = if selected {
-            format!("> {} <", choice.label(&settings))
+            format!("> {} <", choice.label(&settings, mode))
         } else {
-            choice.label(&settings)
+            choice.label(&settings, mode)
         };
         if text.0 != label {
             text.0 = label;
@@ -345,6 +360,13 @@ mod tests {
     #[test]
     fn the_tempo_choice_shows_the_tempo() {
         let settings = Settings::default();
-        assert_eq!(Choice::Tempo.label(&settings), "Tempo: 80 BPM");
+        assert_eq!(
+            Choice::Tempo.label(&settings, WindowMode::Windowed),
+            "Tempo: 80 BPM"
+        );
+        assert_eq!(
+            Choice::Display.label(&settings, WindowMode::Windowed),
+            "Display: Window"
+        );
     }
 }
