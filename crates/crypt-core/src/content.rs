@@ -54,9 +54,31 @@ pub fn room_2() -> Room {
     }
 }
 
-/// The run: room 1, then room 2 (demo FR-003).
-pub fn run_rooms() -> [Room; 2] {
-    [room_1(), room_2()]
+/// basement-encounters FR-005.
+pub fn room_3() -> Room {
+    Room {
+        name: "The Basement - Room 3",
+        base_gold: 20,
+        enemies: vec![
+            EnemySpec::skeleton(1),
+            EnemySpec::bat(1),
+            EnemySpec::slime(1),
+        ],
+    }
+}
+
+/// basement-encounters FR-006.
+pub fn boss_room() -> Room {
+    Room {
+        name: "The Basement - The Bone Drummer",
+        base_gold: 30,
+        enemies: vec![EnemySpec::bone_drummer()],
+    }
+}
+
+/// The run: rooms 1 to 3, then the boss (demo FR-003).
+pub fn run_rooms() -> [Room; 4] {
+    [room_1(), room_2(), room_3(), boss_room()]
 }
 
 #[cfg(test)]
@@ -114,10 +136,34 @@ mod tests {
     }
 
     #[test]
-    fn the_run_is_room_1_then_room_2() {
-        let [a, b] = run_rooms();
-        assert_eq!(a, room_1());
-        assert_eq!(b, room_2());
-        assert_ne!(a.name, b.name);
+    fn room_3_brings_back_all_three_with_their_plans_together() {
+        let r = room_3();
+        assert_eq!(r.base_gold, 20);
+        assert_eq!(
+            notes(r.enemies[0], 2),
+            [[(1, Move::Strike)], [(1, Move::Strike)]]
+        );
+        assert_eq!(notes(r.enemies[1], 1), [vec![(6, Move::Swoop)]]);
+        assert_eq!(notes(r.enemies[2], 2), [vec![(7, Move::Splat)], vec![]]);
+    }
+
+    #[test]
+    fn the_boss_room_is_the_bone_drummer_alone() {
+        let r = boss_room();
+        assert_eq!(r.base_gold, 30);
+        let kinds: Vec<_> = r.enemies.iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, [EnemyKind::BoneDrummer]);
+        assert_eq!(
+            notes(r.enemies[0], 1),
+            [vec![(1, Move::Call), (3, Move::Call)]]
+        );
+    }
+
+    #[test]
+    fn the_run_is_three_rooms_then_the_boss() {
+        let rooms = run_rooms();
+        assert_eq!(rooms, [room_1(), room_2(), room_3(), boss_room()]);
+        let names: std::collections::HashSet<_> = rooms.iter().map(|r| r.name).collect();
+        assert_eq!(names.len(), 4);
     }
 }

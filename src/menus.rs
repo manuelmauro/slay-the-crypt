@@ -120,11 +120,6 @@ fn spawn_results(mut commands: Commands, run: Res<RunState>) {
     } else {
         vec![Choice::Retry, Choice::Title]
     };
-    let beats = |i: usize| {
-        run.room_turns
-            .get(i)
-            .map_or("-".to_string(), |b| b.to_string())
-    };
     commands
         .spawn((ui::centred_screen(), DespawnOnExit(AppState::Results)))
         .with_children(|s| {
@@ -134,8 +129,7 @@ fn spawn_results(mut commands: Commands, run: Res<RunState>) {
                 if victory { palette::GOLD } else { palette::HP },
             ));
             for line in [
-                format!("Room 1: {} turns", beats(0)),
-                format!("Room 2: {} turns", beats(1)),
+                turns_line(&run.room_turns),
                 format!("HP remaining: {}", run.hp()),
                 format!("Gold: {}", run.gold),
                 format!(
@@ -164,6 +158,17 @@ fn spawn_results(mut commands: Commands, run: Res<RunState>) {
             spawn_menu(s, &choices);
         });
     commands.insert_resource(Menu { choices, index: 0 });
+}
+
+/// demo FR-006: the turns taken in each room reached, on one line.
+fn turns_line(turns: &[u32]) -> String {
+    let rooms = ["Room 1", "Room 2", "Room 3", "Boss"];
+    let parts: Vec<String> = rooms
+        .iter()
+        .zip(turns)
+        .map(|(room, t)| format!("{room}: {t}"))
+        .collect();
+    format!("Turns - {}", parts.join("   "))
 }
 
 /// card-rewards FR-007: one line per group of the deck, the starter cards
@@ -284,6 +289,15 @@ mod tests {
         assert_eq!(step_tempo(70, false), 70);
         assert_eq!(cycle_tempo(80), 90);
         assert_eq!(cycle_tempo(90), 70);
+    }
+
+    #[test]
+    fn turns_are_listed_for_the_rooms_reached() {
+        assert_eq!(turns_line(&[3, 4]), "Turns - Room 1: 3   Room 2: 4");
+        assert_eq!(
+            turns_line(&[1, 2, 3, 9]),
+            "Turns - Room 1: 1   Room 2: 2   Room 3: 3   Boss: 9"
+        );
     }
 
     #[test]

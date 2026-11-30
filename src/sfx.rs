@@ -112,6 +112,7 @@ pub fn hit_sound(by: Move) -> Sfx {
         Move::Strike => Sfx::Crack,
         Move::Splat => Sfx::Squelch,
         Move::Echo => Sfx::Whoosh,
+        Move::Call => Sfx::TomLow,
     }
 }
 
@@ -126,13 +127,13 @@ fn player_voice(combat: &Combat, slot: u8) -> Option<Sfx> {
 /// What a judged note sounds like (staff-sounds FR-002..FR-005). `combat`
 /// is the fight after the step.
 pub fn step_cues(combat: &Combat, step: &Step) -> Vec<PlaySfx> {
-    let Step::Note {
-        slot,
-        judgement,
-        events,
-    } = step
-    else {
-        return Vec::new();
+    let (slot, judgement, events) = match step {
+        Step::Note {
+            slot,
+            judgement,
+            events,
+        } => (slot, judgement, events),
+        Step::MeasureEnd { events } => return call_cues(events),
     };
     let Some(note) = combat
         .notes()
@@ -165,6 +166,18 @@ pub fn step_cues(combat: &Combat, step: &Step) -> Vec<PlaySfx> {
         cues.push(PlaySfx::full(Sfx::Crash));
     }
     cues
+}
+
+/// staff-sounds FR-010: an answered call crashes; a drum solo rolls in.
+fn call_cues(events: &[CombatEvent]) -> Vec<PlaySfx> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            CombatEvent::CallAnswered { .. } => Some(PlaySfx::full(Sfx::Crash)),
+            CombatEvent::CallUnanswered { .. } => Some(PlaySfx::full(Sfx::Snare)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// What `slot` sounds like in an audition, as written (staff-sounds FR-008).

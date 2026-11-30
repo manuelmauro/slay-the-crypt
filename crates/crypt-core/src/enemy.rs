@@ -11,6 +11,8 @@ pub enum EnemyKind {
     GreenSlime,
     /// basement-enemies FR-005.
     EchoWisp,
+    /// basement-enemies FR-006: the boss.
+    BoneDrummer,
     /// A test stand-in with plenty of HP that writes no notes.
     #[cfg(test)]
     Dummy,
@@ -23,6 +25,7 @@ pub enum Move {
     Strike,
     Splat,
     Echo,
+    Call,
 }
 
 // basement-enemies FR-001..FR-003.
@@ -34,6 +37,19 @@ pub const SLIME_HP: u32 = 6;
 pub const SPLAT_DAMAGE: u32 = 4;
 pub const WISP_HP: u32 = 7;
 pub const ECHO_DAMAGE: u32 = 3;
+pub const DRUMMER_HP: u32 = 40;
+pub const CALL_DAMAGE: u32 = 2;
+/// What an answered call deals to the Bone Drummer.
+pub const ANSWER_DAMAGE: u32 = 8;
+/// The drum solo's damage in each phase.
+pub const SOLO_DAMAGE: [u32; 2] = [6, 9];
+/// The Bone Drummer's calls in each phase, one per turn, looping.
+const CALLS: [&[&[u8]]; 2] = [
+    &[&[1, 3], &[1, 2], &[2, 4]],
+    &[&[1, 2, 4], &[1, 2, 3, 4], &[2, 3, 4], &[1, 3, 4]],
+];
+/// How far after its call the answer is played.
+pub const ANSWER_OFFSET: u8 = 4;
 /// The slots of the Bat's Swoop, turn by turn (basement-enemies FR-001).
 const BAT_SWOOPS: [u8; 2] = [3, 6];
 /// The slot of the Slime's SPLAT, on every other turn (basement-enemies FR-003).
@@ -46,6 +62,7 @@ impl EnemyKind {
             EnemyKind::Skeleton => SKELETON_HP,
             EnemyKind::GreenSlime => SLIME_HP,
             EnemyKind::EchoWisp => WISP_HP,
+            EnemyKind::BoneDrummer => DRUMMER_HP,
             #[cfg(test)]
             EnemyKind::Dummy => 99,
         }
@@ -57,6 +74,7 @@ impl EnemyKind {
             EnemyKind::Skeleton => "Skeleton",
             EnemyKind::GreenSlime => "Green Slime",
             EnemyKind::EchoWisp => "Echo Wisp",
+            EnemyKind::BoneDrummer => "Bone Drummer",
             #[cfg(test)]
             EnemyKind::Dummy => "Dummy",
         }
@@ -70,6 +88,7 @@ impl Move {
             Move::Strike => SKELETON_DAMAGE,
             Move::Splat => SPLAT_DAMAGE,
             Move::Echo => ECHO_DAMAGE,
+            Move::Call => CALL_DAMAGE,
         }
     }
 
@@ -84,6 +103,7 @@ impl Move {
             Move::Strike => "Strike",
             Move::Splat => "SPLAT",
             Move::Echo => "Echo",
+            Move::Call => "Call",
         }
     }
 }
@@ -122,6 +142,14 @@ impl EnemySpec {
         }
     }
 
+    pub const fn bone_drummer() -> Self {
+        EnemySpec {
+            kind: EnemyKind::BoneDrummer,
+            phase: 0,
+            slot: 0,
+        }
+    }
+
     pub const fn wisp() -> Self {
         EnemySpec {
             kind: EnemyKind::EchoWisp,
@@ -146,6 +174,9 @@ pub struct Enemy {
     slot: u8,
     /// Staggered this measure (drummer-starter-deck FR-002).
     pub staggered: bool,
+    /// The Bone Drummer's phase this turn, 0 or 1, decided at the start of
+    /// the turn (basement-enemies FR-006).
+    stage: usize,
 }
 
 impl Enemy {
@@ -157,7 +188,33 @@ impl Enemy {
             step: spec.phase,
             slot: spec.slot,
             staggered: false,
+            stage: 0,
         }
+    }
+
+    /// The Bone Drummer's call slots this turn (basement-enemies FR-006).
+    fn call(&self) -> &'static [u8] {
+        let calls = CALLS[self.stage];
+        calls[self.step % calls.len()]
+    }
+
+    /// Where the call must be answered, or nothing for any other enemy
+    /// (basement-enemies FR-006).
+    pub fn answer_slots(&self) -> Vec<u8> {
+        if self.kind != EnemyKind::BoneDrummer {
+            return Vec::new();
+        }
+        self.call().iter().map(|s| s + ANSWER_OFFSET).collect()
+    }
+
+    /// Whether the Bone Drummer is in its second phase this turn.
+    pub fn in_second_phase(&self) -> bool {
+        self.stage == 1
+    }
+
+    /// What an unanswered call deals to the player this turn.
+    pub fn solo_damage(&self) -> u32 {
+        SOLO_DAMAGE[self.stage]
     }
 
     /// The notes it writes on the staff this turn (basement-enemies).
@@ -166,6 +223,7 @@ impl Enemy {
             EnemyKind::Bat => vec![(BAT_SWOOPS[self.step % 2], Move::Swoop)],
             EnemyKind::Skeleton => vec![(self.slot, Move::Strike)],
             EnemyKind::GreenSlime if self.step % 2 == 1 => vec![(SPLAT_SLOT, Move::Splat)],
+            EnemyKind::BoneDrummer => self.call().iter().map(|&s| (s, Move::Call)).collect(),
             _ => Vec::new(),
         }
     }
@@ -185,6 +243,10 @@ impl Enemy {
     pub fn next_turn(&mut self) {
         self.step += 1;
         self.staggered = false;
+        // basement-enemies FR-006: half HP or less starts the second phase.
+        if self.kind == EnemyKind::BoneDrummer && self.hp * 2 <= DRUMMER_HP {
+            self.stage = 1;
+        }
     }
 }
 
@@ -281,5 +343,66 @@ mod tests {
                 ("Echo Wisp", 7)
             ]
         );
+    }
+
+    // basement-enemies FR-006
+
+    fn drummer() -> Enemy {
+        Enemy::new(EnemyId(0), EnemySpec::bone_drummer())
+    }
+
+    fn calls(e: &mut Enemy, turns: usize) -> Vec<Vec<u8>> {
+        (0..turns)
+            .map(|_| {
+                let slots = e.notes().iter().map(|&(s, _)| s).collect();
+                e.next_turn();
+                slots
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_bone_drummer_loops_its_first_phase_calls() {
+        let mut e = drummer();
+        assert_eq!((e.kind.name(), e.hp), ("Bone Drummer", 40));
+        assert!(e.notes().iter().all(|&(_, m)| m == Move::Call));
+        assert_eq!(
+            calls(&mut e, 4),
+            [vec![1, 3], vec![1, 2], vec![2, 4], vec![1, 3]]
+        );
+        assert_eq!((Move::Call.name(), Move::Call.damage()), ("Call", 2));
+        assert!(Move::Call.parryable());
+    }
+
+    #[test]
+    fn the_answer_is_the_call_four_slots_later() {
+        let e = drummer();
+        assert_eq!(e.answer_slots(), [5, 7]);
+        assert_eq!(e.solo_damage(), 6);
+        assert!(
+            Enemy::new(EnemyId(0), EnemySpec::skeleton(1))
+                .answer_slots()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn at_half_hp_the_next_turn_uses_the_second_phase() {
+        let mut e = drummer();
+        e.hp = 21;
+        e.next_turn();
+        assert!(!e.in_second_phase());
+        assert_eq!(e.answer_slots(), [5, 6], "phase 1, step 1");
+        e.hp = 20;
+        assert_eq!(e.answer_slots(), [5, 6], "decided at the start of the turn");
+        e.next_turn();
+        assert!(e.in_second_phase());
+        assert_eq!(e.solo_damage(), 9);
+        // Step 2 of the second phase's list.
+        assert_eq!(
+            calls(&mut e, 3),
+            [vec![2, 3, 4], vec![1, 3, 4], vec![1, 2, 4]]
+        );
+        assert_eq!(calls(&mut e, 1), [vec![1, 2, 3, 4]]);
     }
 }

@@ -225,6 +225,14 @@ pub enum CombatEvent {
         gold: u32,
     },
     PlayerDefeated,
+    /// The player answered the boss's call (basement-enemies FR-006).
+    CallAnswered {
+        enemy: EnemyId,
+    },
+    /// The player did not: a drum solo follows.
+    CallUnanswered {
+        enemy: EnemyId,
+    },
 }
 
 /// One room's fight.
@@ -494,6 +502,11 @@ impl Combat {
         if self.phase != Phase::Performing || self.outcome.is_some() {
             return events;
         }
+        // combat FR-014: a boss's call is settled first.
+        self.settle_calls(&mut events);
+        if self.outcome.is_some() {
+            return events;
+        }
         if self.player.block > 0 || self.player.evade {
             self.player.block = 0;
             self.player.evade = false;
@@ -520,6 +533,46 @@ impl Combat {
         }
         self.begin_turn(&mut events);
         events
+    }
+
+    /// Where the boss's call must be answered this turn
+    /// (basement-enemies FR-006).
+    pub fn answer_slots(&self) -> Vec<u8> {
+        self.enemies.iter().flat_map(Enemy::answer_slots).collect()
+    }
+
+    /// basement-enemies FR-006: the call is answered by played player notes
+    /// on exactly its answer slots among 5 to 8.
+    fn settle_calls(&mut self, events: &mut Vec<CombatEvent>) {
+        let mut played: Vec<u8> = self
+            .notes
+            .iter()
+            .filter(|n| {
+                matches!(n.owner, Owner::Player(_))
+                    && matches!(n.state, NoteState::Played(_))
+                    && n.slot > crate::enemy::ANSWER_OFFSET
+            })
+            .map(|n| n.slot)
+            .collect();
+        played.sort_unstable();
+        let bosses: Vec<Enemy> = self
+            .enemies
+            .iter()
+            .filter(|e| !e.answer_slots().is_empty())
+            .copied()
+            .collect();
+        for boss in bosses {
+            if self.outcome.is_some() {
+                return;
+            }
+            if boss.answer_slots() == played {
+                events.push(CombatEvent::CallAnswered { enemy: boss.id });
+                self.damage_enemy(boss.id, crate::enemy::ANSWER_DAMAGE, events);
+            } else {
+                events.push(CombatEvent::CallUnanswered { enemy: boss.id });
+                self.damage_player(boss.id, boss.solo_damage(), events);
+            }
+        }
     }
 
     // Composing (combat FR-007..FR-009).
@@ -2398,5 +2451,137 @@ pub(crate) mod tests {
             3,
             "the Strike was judged: only the finisher"
         );
+    }
+
+    // basement-enemies FR-006: the Bone Drummer's call and answer.
+
+    fn boss(order: &[Card]) -> Combat {
+        fight(vec![EnemySpec::bone_drummer()], order)
+    }
+
+    /// Perfect parries on slots 1 to 4, Good notes after.
+    fn parry_perfectly(slot: u8) -> Judgement {
+        if slot < 5 { PERFECT } else { GOOD }
+    }
+
+    #[test]
+    fn answering_the_call_damages_the_boss() {
+        // The call is on 1 and 3: answered by notes on 5 and 7 only.
+        let mut c = boss(&[StickStrike, StickStrike]);
+        assert_eq!(c.answer_slots(), [5, 7]);
+        put(&mut c, StickStrike, 5);
+        put(&mut c, StickStrike, 7);
+        perform_with(&mut c, parry_perfectly);
+        let hp = hp_of(&c, 0).unwrap();
+        let events = c.finish_turn();
+        assert!(events.contains(&CombatEvent::CallAnswered { enemy: EnemyId(0) }));
+        assert_eq!(hp_of(&c, 0), Some(hp - 8));
+        assert_eq!(c.player().hp, 30);
+        assert_eq!(c.turn(), 2);
+    }
+
+    #[test]
+    fn finishing_a_turn_that_was_not_performed_does_nothing() {
+        let mut c = boss(&[]);
+        assert!(c.finish_turn().is_empty());
+        assert_eq!((c.turn(), c.player().hp), (1, 30));
+    }
+
+    #[test]
+    fn a_wrong_answer_is_a_drum_solo() {
+        // Paired: the second note one slot late.
+        let mut c = boss(&[StickStrike, StickStrike]);
+        put(&mut c, StickStrike, 5);
+        put(&mut c, StickStrike, 8);
+        perform_with(&mut c, parry_perfectly);
+        let hp = hp_of(&c, 0);
+        let events = c.finish_turn();
+        assert!(events.contains(&CombatEvent::CallUnanswered { enemy: EnemyId(0) }));
+        assert_eq!((c.player().hp, hp_of(&c, 0)), (24, hp));
+        // An extra note on 6 spoils the answer too.
+        let mut c = boss(&[StickStrike, StickStrike, StickStrike]);
+        for s in [5, 6, 7] {
+            put(&mut c, StickStrike, s);
+        }
+        perform_with(&mut c, parry_perfectly);
+        c.finish_turn();
+        assert_eq!(c.player().hp, 24);
+        // A missed note does not answer.
+        let mut c = boss(&[StickStrike, StickStrike]);
+        put(&mut c, StickStrike, 5);
+        put(&mut c, StickStrike, 7);
+        perform_with(&mut c, |s| if s == 7 { MISS } else { parry_perfectly(s) });
+        c.finish_turn();
+        assert_eq!(c.player().hp, 24);
+    }
+
+    #[test]
+    fn notes_before_slot_five_do_not_count_and_a_rest_answers_nothing() {
+        // Guard Roll on 5 and 7: notes on 5 and 7, rests on 6 and 8.
+        let mut c = boss(&[GuardRoll, GuardRoll, StickStrike]);
+        put(&mut c, StickStrike, 4);
+        put(&mut c, GuardRoll, 5);
+        put(&mut c, GuardRoll, 7);
+        perform_with(&mut c, |_| PERFECT);
+        let events = c.finish_turn();
+        assert!(events.contains(&CombatEvent::CallAnswered { enemy: EnemyId(0) }));
+    }
+
+    #[test]
+    fn block_absorbs_the_solo_before_it_expires() {
+        // Guard Roll on 4 rests on 5: no answer.
+        let mut c = boss(&[GuardRoll]);
+        put(&mut c, GuardRoll, 4);
+        perform_with(&mut c, parry_perfectly);
+        c.finish_turn();
+        // 4 block and the finisher's 3 take all 6.
+        assert_eq!((c.player().hp, c.player().block), (30, 0));
+    }
+
+    #[test]
+    fn a_solo_can_end_the_run_and_an_answer_can_clear_the_room() {
+        let mut c = Combat::with_draw_order(&room(vec![EnemySpec::bone_drummer()]), vec![], 6);
+        perform_with(&mut c, |_| PERFECT);
+        let events = c.finish_turn();
+        assert_eq!(c.outcome(), Some(Outcome::Defeated));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, CombatEvent::TurnBegan { .. }))
+        );
+        // Guard Rolls answer without dealing damage; the answer finishes it.
+        let mut c = boss(&[GuardRoll, GuardRoll]);
+        c.enemies[0].hp = 8;
+        put(&mut c, GuardRoll, 5);
+        put(&mut c, GuardRoll, 7);
+        perform_with(&mut c, |_| GOOD);
+        let events = c.finish_turn();
+        assert!(matches!(c.outcome(), Some(Outcome::Cleared { .. })));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, CombatEvent::TurnBegan { .. }))
+        );
+    }
+
+    #[test]
+    fn the_answer_slots_stay_put_when_the_call_is_staggered() {
+        // Turn 3's call is on 2 and 4. A downbeat Kick staggers the boss: the
+        // Call on 4 moves onto the player's note on 6 and is removed, and the
+        // one on 2 moves to 4. The answer is still 6 and 8.
+        let mut c = boss(&[KickDrum, StickStrike, StickStrike]);
+        for _ in 0..2 {
+            perform_with(&mut c, parry_perfectly);
+            c.finish_turn();
+        }
+        assert_eq!(c.answer_slots(), [6, 8]);
+        put(&mut c, KickDrum, 1);
+        put(&mut c, StickStrike, 6);
+        put(&mut c, StickStrike, 8);
+        let events = perform_with(&mut c, |_| GOOD);
+        assert!(events.contains(&CombatEvent::NoteRemoved { enemy: EnemyId(0) }));
+        assert_eq!(c.answer_slots(), [6, 8]);
+        let events = c.finish_turn();
+        assert!(events.contains(&CombatEvent::CallAnswered { enemy: EnemyId(0) }));
     }
 }

@@ -88,7 +88,8 @@ written, over the song, without being judged.
   - parried **Good**: the same clang, softer;
   - a **Miss**, or an unparryable note landing: the move's own hit sound, a
     screech for the Bat's Swoop, a bony crack for the Skeleton's Strike, a
-    wet squelch for SPLAT and a hollow whoosh for the Echo Wisp's Echo.
+    wet squelch for SPLAT, a hollow whoosh for the Echo Wisp's Echo and a
+    low tom for the Bone Drummer's Call.
 
 ### The band
 
@@ -110,6 +111,9 @@ written, over the song, without being judged.
 - **FR-009** Changing the staff during an audition (placing, removing or
   retargeting a card), pressing Space again, or ending the composing phase
   stops the audition at once.
+- **FR-010** At the end of a measure against the Bone Drummer
+  (`basement-enemies` FR-006), an answered call sounds a crash, and an
+  unanswered one the snare hit of its drum solo.
 
 ## Non-Goals
 
