@@ -5,6 +5,9 @@ constantly, and you can play one card per beat.
 
 ## Play
 
+Play it in the browser on [itch.io](https://gedl.itch.io/slay-the-crypt), or
+build it yourself:
+
 ```sh
 just dev       # run with dynamic linking for fast rebuilds
 just release   # build an optimised binary
