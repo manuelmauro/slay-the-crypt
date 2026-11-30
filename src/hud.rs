@@ -768,6 +768,12 @@ fn collect_feedback(
                 CombatEvent::GrooveSettled { tier } => format!("Groove x{tier}."),
                 CombatEvent::Reshuffled => "Reshuffle.".to_string(),
                 CombatEvent::PlayerDefeated => "You fall...".to_string(),
+                CombatEvent::CallAnswered { enemy } => {
+                    format!("You answer {}'s call!", name(enemy))
+                }
+                CombatEvent::CallUnanswered { enemy } => {
+                    format!("No answer: {}'s drum solo!", name(enemy))
+                }
                 CombatEvent::EnemyStruck { .. }
                 | CombatEvent::DefenceExpired
                 | CombatEvent::RoomCleared { .. } => continue,
@@ -805,10 +811,24 @@ fn enemy_lines(combat: &Combat, i: usize) -> String {
         .filter(|n| n.state != NoteState::Removed)
         .collect();
     notes.sort_by_key(|n| n.slot);
+    // One line per move, so a boss's call fits the panel.
+    let mut moves: Vec<(Move, Vec<String>)> = Vec::new();
     for n in notes {
         if let Owner::Enemy(_, m) = n.owner {
-            lines.push(format!("{} {} on slot {}", m.name(), m.damage(), n.slot));
+            match moves.iter_mut().find(|(seen, _)| *seen == m) {
+                Some((_, slots)) => slots.push(n.slot.to_string()),
+                None => moves.push((m, vec![n.slot.to_string()])),
+            }
         }
+    }
+    for (m, slots) in moves {
+        let on = if slots.len() == 1 { "slot" } else { "slots" };
+        lines.push(format!(
+            "{} {} on {on} {}",
+            m.name(),
+            m.damage(),
+            slots.join(" ")
+        ));
     }
     if e.staggered {
         lines.push("STAGGERED".into());
@@ -818,6 +838,14 @@ fn enemy_lines(combat: &Combat, i: usize) -> String {
         lines.push("Winding up: SPLAT next".into());
     } else if e.is_reactive() {
         lines.push("Echoes after your first note".into());
+    }
+    // basement-enemies FR-006: the call's answer and the solo's damage.
+    let answer = e.answer_slots();
+    if !answer.is_empty() {
+        let slots: Vec<String> = answer.iter().map(u8::to_string).collect();
+        let phase = if e.in_second_phase() { 2 } else { 1 };
+        lines.push(format!("Answer on {} only", slots.join(" ")));
+        lines.push(format!("Else solo {} - phase {phase}", e.solo_damage()));
     }
     lines.join("\n")
 }
@@ -928,6 +956,11 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
         view.background = palette::OPEN;
         view.text = "opening".into();
         view.text_color = palette::SUBTLE;
+    } else if combat.answer_slots().contains(&slot) {
+        // basement-enemies FR-006: where the call must be played back.
+        view.background = palette::OPEN;
+        view.text = "answer".into();
+        view.text_color = palette::GOLD;
     }
     if let Some(n) = note
         && let Owner::Enemy(_, m) = n.owner
@@ -1472,6 +1505,20 @@ mod tests {
             enemy_lines(&c, 2),
             "Green Slime\nHP 6/6\nWinding up: SPLAT next"
         );
+    }
+
+    #[test]
+    fn the_bone_drummer_shows_its_answer_and_solo() {
+        let room = crypt_core::content::boss_room();
+        let mut c = Combat::with_draw_order(&room, vec![StickStrike], 30);
+        assert_eq!(
+            enemy_lines(&c, 0),
+            "Bone Drummer\nHP 40/40\nCall 2 on slots 1 3\nAnswer on 5 7 only\nElse solo 6 - phase 1"
+        );
+        assert_eq!(cell_view(&c, 5).text, "answer");
+        assert_eq!(cell_view(&c, 6).text, "");
+        c.place(0, 5).unwrap();
+        assert_eq!(cell_view(&c, 5).text, "> Bone Drummer");
     }
 
     #[test]

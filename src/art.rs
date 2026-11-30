@@ -39,6 +39,7 @@ pub enum Icon {
     Sidestick,
     Cowbell,
     CrossStick,
+    Call,
 }
 
 impl Icon {
@@ -72,6 +73,7 @@ impl Icon {
             Move::Strike => Icon::Hit,
             Move::Splat => Icon::Splat,
             Move::Echo => Icon::Echo,
+            Move::Call => Icon::Call,
         }
     }
 }
@@ -83,6 +85,7 @@ pub struct Art {
     pub skeleton: Handle<Image>,
     pub slime: Handle<Image>,
     pub wisp: Handle<Image>,
+    pub drummer: Handle<Image>,
     icons: HashMap<Icon, Handle<Image>>,
 }
 
@@ -97,6 +100,7 @@ impl Art {
             EnemyKind::Skeleton => self.skeleton.clone(),
             EnemyKind::GreenSlime => self.slime.clone(),
             EnemyKind::EchoWisp => self.wisp.clone(),
+            EnemyKind::BoneDrummer => self.drummer.clone(),
         }
     }
 }
@@ -250,6 +254,25 @@ pub const WISP: &[&str] = &[
     "...c........",
 ];
 
+pub const DRUMMER: &[&str] = &[
+    "....wwww....",
+    "...wwwwww...",
+    "...wewwew...",
+    "...wwwwww...",
+    "....wkkw..h.",
+    ".h...ww..h..",
+    "..hwwwwwwh..",
+    "...w.ww.w...",
+    "..rrrrrrrr..",
+    "..ryyyyyyr..",
+    "..rrrrrrrr..",
+    "...w....w...",
+];
+
+const CALL: &[&str] = &[
+    "....wwww", "....w..w", "....w..w", "....w..w", ".www.www", "wwwwwwww", "wwwwwwww", ".ww..ww.",
+];
+
 const STRIKE: &[&str] = &[
     "......aw", ".....aw.", "....aw..", "...aw...", "y.aw....", ".yw.....", ".hy.....", "h..y....",
 ];
@@ -378,6 +401,7 @@ fn load_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     icons.insert(Icon::Sidestick, add(SIDESTICK));
     icons.insert(Icon::Cowbell, add(COWBELL));
     icons.insert(Icon::CrossStick, add(CROSS_STICK));
+    icons.insert(Icon::Call, add(CALL));
     // A Swoop is a Fly turned upside down.
     let rows = rotate(ARROW_UP, 2);
     let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
@@ -388,6 +412,7 @@ fn load_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         skeleton: add(SKELETON),
         slime: add(SLIME),
         wisp: add(WISP),
+        drummer: add(DRUMMER),
         icons,
     });
 }
@@ -429,6 +454,8 @@ mod tests {
             SIDESTICK,
             COWBELL,
             CROSS_STICK,
+            DRUMMER,
+            CALL,
         ] {
             let (w, h, data) = bitmap(rows);
             assert_eq!(data.len(), (w * h * 4) as usize);

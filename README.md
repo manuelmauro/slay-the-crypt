@@ -38,8 +38,15 @@ beats and in the silences, and **Control** cards cancel, move and punish the
 enemies' notes. Many care where they sit: Rimshot only fits between the
 beats, Ghost Note boosts the card right after it, Breath hits harder after a
 silence, and Cymbal Choke cancels the enemy note right after it. The deck you
-built is listed at the end of the run. In room 2 an Echo Wisp strikes just
-after your first note, wherever you put it.
+built is listed at the end of the run.
+
+A run is three rooms of The Basement and its boss. In room 2 an Echo Wisp
+strikes just after your first note, wherever you put it. Room 3 brings back
+the Bat, the Skeleton and the Slime with their attacks bunched together.
+The Bone Drummer plays a call on the first half of the measure: play it
+back on the second half (a call on 1 and 3 is answered on 5 and 7, and
+nothing else there) to hit it for 8, or take its drum solo. Below half HP
+its calls get longer and its solo harder. Beat it to win.
 
 A card lands on its last note. A Miss fails only that card. If every note so
 far was clean, your last card is a finisher and adds 3. A Perfect parry blocks the hit and counters for 2, a Good one

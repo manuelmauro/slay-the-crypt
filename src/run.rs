@@ -1,5 +1,6 @@
-//! A run: room 1 then room 2, each fought turn by turn, composing then
-//! performing, with pause, victory and defeat (demo FR-003..FR-008).
+//! A run: three rooms then the boss, each fought turn by turn, composing
+//! then performing, with card rewards between rooms, pause, victory and
+//! defeat (demo FR-003..FR-008).
 
 use bevy::audio::AudioSink;
 use bevy::input::ButtonState;
@@ -51,7 +52,7 @@ impl Grades {
 
 #[derive(Resource)]
 pub struct RunState {
-    rooms: [Room; 2],
+    rooms: [Room; 4],
     pub room: usize,
     pub encounter: Encounter,
     pub gold: u32,
@@ -530,7 +531,14 @@ fn play_room(
             }
             Outcome::Defeated => info!("defeated in room {} on turn {turns} at {now:.3}", room + 1),
         }
-        let at = run.encounter.measure_end();
+        // demo FR-005: a room that ends with its measure (a boss's call)
+        // shows its banner for one more measure.
+        let end = run.encounter.measure_end();
+        let at = if now >= end - 1e-9 {
+            end + f64::from(BEATS_PER_MEASURE) * run.beat_seconds
+        } else {
+            end
+        };
         run.ending = Some(Ending { outcome, at });
     }
     if let Some(ending) = run.ending
@@ -946,5 +954,38 @@ mod tests {
             refusal(PlaceError::NotOnTheBackbeat, Some(Backbeat)),
             "Backbeat goes on beat 2 or 4"
         );
+    }
+
+    #[test]
+    fn clearing_room_3_offers_a_reward_and_only_the_boss_wins_the_run() {
+        let mut app = app();
+        app.world_mut().resource_mut::<RunState>().room = 2;
+        clear_room(&mut app);
+        assert!(run(&app).reward.is_some());
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(
+            run(&app).current_room().name,
+            "The Basement - The Bone Drummer"
+        );
+        clear_room(&mut app);
+        assert_eq!(run(&app).reward, None, "no reward after the boss");
+        app.update();
+        assert_eq!(run(&app).result, Some(RunResult::Victory));
+    }
+
+    #[test]
+    fn a_room_ended_by_a_drum_solo_shows_its_banner_one_more_measure() {
+        let mut app = app();
+        let beat = run(&app).beat_seconds;
+        let room = crypt_core::content::boss_room();
+        app.world_mut().resource_mut::<RunState>().encounter =
+            Encounter::start(Combat::with_draw_order(&room, vec![], 6), beat);
+        press(&mut app, KeyCode::Enter);
+        let end = run(&app).encounter.measure_end();
+        at(&mut app, end);
+        app.update();
+        let ending = run(&app).ending.expect("the solo defeated the player");
+        assert_eq!(ending.outcome, Outcome::Defeated);
+        assert!((ending.at - (end + 4.0 * beat)).abs() < 1e-9);
     }
 }

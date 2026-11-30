@@ -139,7 +139,9 @@ stops.
   removed from the staff. The room is **cleared** as soon as no enemy remains,
   and the turn stops at that point. If the player reaches 0 HP, the run ends at
   once (`demo` FR-007).
-- **FR-014** At the end of the measure, all block and evade expire, an unused
+- **FR-014** At the end of the measure, a boss's call is settled first
+  (`basement-enemies` FR-006); if that ends the room or the run, nothing
+  else happens. Then all block and evade expire, an unused
   fill bonus and any counter bonus expire, the Groove for the measure is settled (FR-018), and the
   next turn begins.
 

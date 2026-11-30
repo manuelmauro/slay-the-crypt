@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Basement Encounters
-description: 'The two hand-authored rooms of the demo: the tutorial room with one of each enemy, and a Skeleton and an Echo Wisp that answers the player''s composition.'
+description: 'The hand-authored rooms of the demo: the tutorial room, a Skeleton with an Echo Wisp, a room that combines the Bat, Skeleton and Slime, and the Bone Drummer boss.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -33,8 +33,13 @@ turns without losing HP. Room 2 holds a Skeleton that strikes on beat 2
 and an Echo Wisp whose hit follows the player's first note, so the player
 chooses where one of the two hits lands. A downbeat Kick Drum pushes the
 Strike from slot 3 to slot 5, and a note already placed on slot 5 cancels it.
+Room 3 brings the first room's three enemies back with their plans moved
+together: the Skeleton strikes on the downbeat, which rules out a downbeat
+Kick Drum while it lives, and the Slime's SPLAT comes on turn 1. The boss
+room holds the Bone Drummer alone, which asks the player to play its call
+back.
 
-Both rooms are in **The Basement**, in 4/4 at the chosen tempo (`beat-and-timing`
+All rooms are in **The Basement**, in 4/4 at the chosen tempo (`beat-and-timing`
 FR-001). Enemies stand in the row
 of `combat` FR-001 in the order listed.
 
@@ -56,6 +61,18 @@ of `combat` FR-001 in the order listed.
   | 1     | Skeleton  | Strike on slot 3                      |
   | 2     | Echo Wisp | Echo after the player's first note    |
 
+- **FR-005** **Room 3**, base gold 20.
+
+  | Place | Enemy       | Plan on turn 1        |
+  |-------|-------------|-----------------------|
+  | 1     | Skeleton    | Strike on slot 1      |
+  | 2     | Bat         | Swoop on slot 6       |
+  | 3     | Green Slime | SPLAT on slot 7       |
+
+  The Skeleton strikes on slot 1 every turn.
+- **FR-006** **The boss room**, base gold 30: the Bone Drummer alone
+  (`basement-enemies` FR-006), starting with its first call, on slots 1
+  and 3.
 - **FR-003** Normally the deck is shuffled (`demo` FR-004). Tests and the
   acceptance playthrough may instead fix the draw order.
 - **FR-004** **Acceptance playthrough of room 1.** Draw order: Kick Drum,
@@ -91,7 +108,7 @@ of `combat` FR-001 in the order listed.
 
 ## Non-Goals
 
-- generated rooms, and rooms beyond these two;
+- generated rooms, and rooms beyond these four;
 - room events, hazards and terrain.
 
 ## Success Metrics
@@ -102,6 +119,8 @@ of `combat` FR-001 in the order listed.
   each turn
   the hand, the piles and the Groove tier.
 - A playtester who knows the cards can clear room 2 without losing HP.
+- Room 3 and the boss room each have a test of their enemies' turn-1 plans.
+- Most playtesters who reach the Bone Drummer answer at least one call.
 
 ## Open Questions
 

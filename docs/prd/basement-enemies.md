@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Basement Enemies
-description: 'The Bat, Skeleton and Green Slime: their HP, the notes each writes on the staff every turn, and how each reacts to the player''s composition.'
+description: 'The Bat, Skeleton, Green Slime and Echo Wisp, and the Bone Drummer boss: their HP, the notes each writes on the staff every turn, and how each reacts to the player''s composition.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -63,13 +63,44 @@ are judged and resolved as `combat` FR-012 describes.
   FR-007); once the performance starts, it stays where it is, except that a
   stagger moves it like any other note. It teaches that where the player starts
   playing decides where the hit comes.
+- **FR-006** **The Bone Drummer**, the boss, 40 HP. Every turn it plays a
+  **call** and expects an **answer**:
+  - The call is a pattern of **Call** notes on slots 1 to 4. A Call deals 2
+    damage and can be parried.
+  - The **answer slots** are the call's slots moved four slots later, on 5 to
+    8: a call on 1 and 3 is answered on 5 and 7.
+  - At the end of the measure, the call is **answered** if every answer slot
+    held a player note that was played (Perfect or Good), and no other slot
+    from 5 to 8 held a player note that was played. A missed note, or a note
+    skipped because its card failed, does not answer. The answer slots never
+    move: a stagger moves the Call notes but not the answer.
+  - An answered call deals 8 damage to the Bone Drummer. An unanswered one
+    is its **drum solo**: it deals 6 damage to the player (9 in its second
+    phase), applied as `combat` FR-015 says, before block and evade expire
+    (`combat` FR-014).
+  - Its plan has two **phases**. It is in its first phase while it has more
+    than half its HP (more than 20), and in its second from the first turn it
+    begins with 20 or less. The phase is decided at the start of each turn,
+    and so are the call and the answer slots for that turn.
+
+  | Phase | Calls, one per turn, looping                          | Drum solo |
+  |-------|-------------------------------------------------------|-----------|
+  | 1     | 1 3 · 1 2 · 2 4                                       | 6         |
+  | 2     | 1 2 4 · 1 2 3 4 · 2 3 4 · 1 3 4                       | 9         |
+
+  The plan's step advances one per turn, as for every enemy; each phase
+  uses its own list at that step. It teaches listening to the measure and
+  playing it back.
 - **FR-004** The damage an enemy deals and the damage it takes follow `combat`
   FR-015. An enemy at 0 HP is removed at once, with its remaining notes
   (`combat` FR-013).
 
 ## Non-Goals
 
-- elites that mix two plans, and bosses with phases;
+- elites that mix two plans;
+- a boss that changes the song's tempo between phases. The song's beat
+  clock (`audio-playback-is-the-beat-clock`) would have to change speed
+  mid-room;
 - enemies that rewrite their notes in response to the player's composition;
 - random enemy behaviour. Every plan is fixed by the room, so a fight can be
   replayed exactly.
