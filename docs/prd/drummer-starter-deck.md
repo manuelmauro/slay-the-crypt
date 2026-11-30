@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Drummer Starter Deck
-description: The ten-card starter deck the Drummer composes with in the demo, with each card's length on the staff, its note pattern, its placement rule, its effect and its Perfect bonus.
+description: The twelve-card starter deck the Drummer composes with in the demo, with each card's length on the staff, its note pattern, its placement rule, its effect and its Perfect bonus.
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -27,10 +27,16 @@ landing on the downbeat, finding room for a long pattern, and setting up the
 next hit. A stronger card should also be harder to play, so that the
 performance never becomes a formality.
 
+Composing must also be a puzzle, not a formality: if every card is just "fill
+a free slot", the player only has to avoid the enemies' notes. So some cards
+care where they sit: on an off-beat, right before another card, after a
+silence, or right before an enemy note. Each asks "where does this go?".
+
 ## Approach
 
 The Drummer is the beginner's character, with a simple, steady deck built
-around downbeats and big hits. The deck has ten cards in five designs. Each
+around downbeats and big hits. The deck has twelve cards in nine designs; four
+of them are **positional**, whose value depends on what is around them. Each
 design has a length on the staff, a note pattern, an effect and a Perfect
 bonus. In the patterns below, `x` is a note and `.` is a rest, one character
 per slot.
@@ -41,11 +47,15 @@ per slot.
 
   | Card         | Copies | Type   | Length | Pattern | Placement rule      | Effect                                                                                                   | Perfect bonus      |
   |--------------|--------|--------|--------|---------|---------------------|----------------------------------------------------------------------------------------------------------|--------------------|
-  | Stick Strike | 4      | Attack | 1      | `x`     | none                | Deal 4 damage to the target.                                                                             | +2 damage          |
-  | Guard Roll   | 3      | Skill  | 2      | `x.`    | none                | Gain 4 block.                                                                                            | +2 block           |
+  | Stick Strike | 3      | Attack | 1      | `x`     | none                | Deal 4 damage to the target.                                                                             | +2 damage          |
+  | Guard Roll   | 2      | Skill  | 2      | `x.`    | none                | Gain 4 block.                                                                                            | +2 block           |
   | Kick Drum    | 1      | Attack | 2      | `x.`    | starts on a beat    | Starting on the downbeat: deal 7 damage to the target and stagger it. Otherwise: deal 3 damage.          | +2 damage          |
   | Snare Roll   | 1      | Attack | 4      | `xxxx`  | none                | Deal 5 damage to every enemy.                                                                            | +2 damage on each  |
   | Drum Fill    | 1      | Skill  | 2      | `xx`    | none                | Gain evade. Your next Attack this measure deals +3 damage.                                               | +5 instead of +3   |
+  | Rimshot      | 1      | Attack | 1      | `x`     | on an off-beat      | Deal 6 damage to the target.                                                                             | +3 damage          |
+  | Ghost Note   | 1      | Skill  | 1      | `x`     | none                | The card starting on the next slot gains +2 damage or block.                                             | +4 instead of +2   |
+  | Breath       | 1      | Attack | 1      | `x`     | none                | Deal 2 damage to the target, +2 for each empty slot right before it.                                     | +2 damage          |
+  | Cymbal Choke | 1      | Skill  | 1      | `x`     | before an enemy note | Remove the enemy note on the next slot.                                                                 | Its enemy also takes that note's damage |
 
 - **FR-002** **Kick Drum.** "Starts on a beat" means slot 1, 3, 5 or 7. A
   **staggered** enemy's remaining notes this measure each move one beat (two
@@ -61,6 +71,25 @@ per slot.
   Snare Roll, the bonus applies to every enemy hit. The bonus is used up by
   that Attack even if it misses, and expires unused at the end of the measure.
   A second Drum Fill replaces the bonus instead of adding to it.
+- **FR-006** **Rimshot.** "On an off-beat" means slot 2, 4, 6 or 8, between
+  the beats, which is harder to hit than a beat.
+- **FR-007** **Ghost Note.** When it resolves, the card placed starting on the
+  very next slot gets a **ghost bonus** of +2, or +4 if Ghost Note resolved
+  Perfect: an Attack deals that much more to each enemy it hits, and Guard
+  Roll gains that much more block. It does nothing for any other card, nothing
+  if no card starts on the next slot, and nothing if Ghost Note fails. If the
+  card it boosts fails, the bonus is lost.
+- **FR-008** **Breath.** When it resolves, it counts the **empty** slots right
+  before it, back to the nearest slot that holds a note (the player's or an
+  enemy's) or to the start of the staff. A rest of a placed card is empty, and
+  so is a slot whose enemy note was removed or moved away. Each empty slot adds
+  2 damage.
+- **FR-009** **Cymbal Choke.** It can only be placed on the slot right before
+  an enemy note. When it resolves, if that slot still holds an enemy note that
+  has not been judged, the note is removed and never happens, even one that
+  cannot be parried. If Cymbal Choke resolved Perfect, the note's enemy also
+  takes the note's damage. If the note has moved or gone, Cymbal Choke does
+  nothing.
 - **FR-005** Each card in hand shows its name, an icon for its type, its effect
   in one short line, its pattern, and its key. Placed on the staff, it shows
   its icon and pattern.
@@ -68,7 +97,8 @@ per slot.
 ## Non-Goals
 
 - upgraded versions of cards;
-- any card outside this deck;
+- any card outside this deck. The positional cards are in the starter deck
+  until card rewards exist (issue #6), when they move to the reward pool;
 - deck editing in the demo.
 
 ## Success Metrics
@@ -80,6 +110,10 @@ per slot.
   Bat, and the fill bonus expiring at the end of a measure.
 - In playtests, most players place Kick Drum on the downbeat at least once
   without being told to.
+- Each positional card has a paired test: same measure, one card moved by one
+  slot, opposite outcome.
+- Asked after a run, most playtesters say they moved a card because of where
+  it was, not just to fit it.
 - In playtests, Snare Roll's four notes are Missed noticeably more often than
   Stick Strike's one.
 

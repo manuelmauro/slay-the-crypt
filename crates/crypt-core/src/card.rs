@@ -8,6 +8,14 @@ pub enum Card {
     KickDrum,
     SnareRoll,
     DrumFill,
+    /// drummer-starter-deck FR-006.
+    Rimshot,
+    /// drummer-starter-deck FR-007.
+    GhostNote,
+    /// drummer-starter-deck FR-008.
+    Breath,
+    /// drummer-starter-deck FR-009.
+    CymbalChoke,
 }
 
 /// What a card acts on (combat FR-008).
@@ -31,25 +39,44 @@ pub const SNARE_DAMAGE: u32 = 5;
 pub const SNARE_PERFECT: u32 = 2;
 pub const FILL_BONUS: u32 = 3;
 pub const FILL_BONUS_PERFECT: u32 = 5;
+pub const RIMSHOT_DAMAGE: u32 = 6;
+pub const RIMSHOT_PERFECT: u32 = 3;
+pub const GHOST_BONUS: u32 = 2;
+pub const GHOST_BONUS_PERFECT: u32 = 4;
+pub const BREATH_DAMAGE: u32 = 2;
+/// Breath's damage for each empty slot right before it.
+pub const BREATH_PER_REST: u32 = 2;
+pub const BREATH_PERFECT: u32 = 2;
 
 impl Card {
     pub const fn kind(self) -> CardKind {
         match self {
-            Card::StickStrike | Card::KickDrum | Card::SnareRoll => CardKind::Attack,
-            Card::GuardRoll | Card::DrumFill => CardKind::Skill,
+            Card::StickStrike | Card::KickDrum | Card::SnareRoll | Card::Rimshot | Card::Breath => {
+                CardKind::Attack
+            }
+            Card::GuardRoll | Card::DrumFill | Card::GhostNote | Card::CymbalChoke => {
+                CardKind::Skill
+            }
         }
     }
 
     /// Whether it is aimed at one enemy (combat FR-008).
     pub const fn has_target(self) -> bool {
-        matches!(self, Card::StickStrike | Card::KickDrum)
+        matches!(
+            self,
+            Card::StickStrike | Card::KickDrum | Card::Rimshot | Card::Breath
+        )
     }
 
     /// Its pattern: one entry per slot it covers, `true` for a note
     /// (drummer-starter-deck FR-001).
     pub const fn pattern(self) -> &'static [bool] {
         match self {
-            Card::StickStrike => &[true],
+            Card::StickStrike
+            | Card::Rimshot
+            | Card::GhostNote
+            | Card::Breath
+            | Card::CymbalChoke => &[true],
             Card::GuardRoll | Card::KickDrum => &[true, false],
             Card::SnareRoll => &[true, true, true, true],
             Card::DrumFill => &[true, true],
@@ -67,6 +94,18 @@ impl Card {
         matches!(self, Card::KickDrum)
     }
 
+    /// Whether it must sit on an off-beat: slot 2, 4, 6 or 8
+    /// (drummer-starter-deck FR-006).
+    pub const fn on_an_off_beat(self) -> bool {
+        matches!(self, Card::Rimshot)
+    }
+
+    /// Whether it must sit right before an enemy note
+    /// (drummer-starter-deck FR-009).
+    pub const fn before_an_enemy_note(self) -> bool {
+        matches!(self, Card::CymbalChoke)
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Card::StickStrike => "Stick Strike",
@@ -74,6 +113,10 @@ impl Card {
             Card::KickDrum => "Kick Drum",
             Card::SnareRoll => "Snare Roll",
             Card::DrumFill => "Drum Fill",
+            Card::Rimshot => "Rimshot",
+            Card::GhostNote => "Ghost Note",
+            Card::Breath => "Breath",
+            Card::CymbalChoke => "Cymbal Choke",
         }
     }
 
@@ -85,6 +128,10 @@ impl Card {
             Card::KickDrum => "On 1: 7 + stagger. Else 3",
             Card::SnareRoll => "5 dmg to every enemy",
             Card::DrumFill => "Evade. Next attack +3",
+            Card::Rimshot => "Off-beat only. 6 dmg",
+            Card::GhostNote => "Next card +2 dmg/block",
+            Card::Breath => "2 dmg, +2 per rest before",
+            Card::CymbalChoke => "Cancel the next enemy note",
         }
     }
 
@@ -97,12 +144,18 @@ impl Card {
     }
 }
 
-/// The ten-card starter deck, in deck-list order (drummer-starter-deck FR-001).
+/// The twelve-card starter deck, in deck-list order (drummer-starter-deck FR-001).
 pub fn starter_deck() -> Vec<Card> {
-    let mut deck = Vec::with_capacity(10);
-    deck.extend([Card::StickStrike; 4]);
-    deck.extend([Card::GuardRoll; 3]);
+    let mut deck = Vec::with_capacity(12);
+    deck.extend([Card::StickStrike; 3]);
+    deck.extend([Card::GuardRoll; 2]);
     deck.extend([Card::KickDrum, Card::SnareRoll, Card::DrumFill]);
+    deck.extend([
+        Card::Rimshot,
+        Card::GhostNote,
+        Card::Breath,
+        Card::CymbalChoke,
+    ]);
     deck
 }
 
@@ -111,48 +164,73 @@ mod tests {
     use super::Card::*;
     use super::*;
 
-    const ALL: [Card; 5] = [StickStrike, GuardRoll, KickDrum, SnareRoll, DrumFill];
+    const ALL: [Card; 9] = [
+        StickStrike,
+        GuardRoll,
+        KickDrum,
+        SnareRoll,
+        DrumFill,
+        Rimshot,
+        GhostNote,
+        Breath,
+        CymbalChoke,
+    ];
 
     #[test]
     fn the_starter_deck_has_the_listed_copies() {
         let deck = starter_deck();
         let count = |c| deck.iter().filter(|&&d| d == c).count();
-        assert_eq!(deck.len(), 10);
-        assert_eq!(count(StickStrike), 4);
-        assert_eq!(count(GuardRoll), 3);
-        assert_eq!(count(KickDrum), 1);
-        assert_eq!(count(SnareRoll), 1);
-        assert_eq!(count(DrumFill), 1);
+        assert_eq!(deck.len(), 12);
+        let copies: Vec<_> = ALL.map(count).into();
+        assert_eq!(copies, [3, 2, 1, 1, 1, 1, 1, 1, 1]);
     }
 
     #[test]
     fn lengths_and_patterns_match_the_deck_table() {
         let table: Vec<_> = ALL.map(|c| (c.length(), c.pattern_text())).into();
+        let t = |n, p: &str| (n, p.to_string());
         assert_eq!(
             table,
             [
-                (1, "x".to_string()),
-                (2, "x.".to_string()),
-                (2, "x.".to_string()),
-                (4, "xxxx".to_string()),
-                (2, "xx".to_string()),
+                t(1, "x"),
+                t(2, "x."),
+                t(2, "x."),
+                t(4, "xxxx"),
+                t(2, "xx"),
+                t(1, "x"),
+                t(1, "x"),
+                t(1, "x"),
+                t(1, "x"),
             ]
         );
     }
 
     #[test]
-    fn only_kick_drum_must_start_on_a_beat() {
-        let rule: Vec<_> = ALL.map(Card::starts_on_a_beat).into();
-        assert_eq!(rule, [false, false, true, false, false]);
+    fn placement_rules_match_the_deck_table() {
+        let beat: Vec<_> = ALL.map(Card::starts_on_a_beat).into();
+        let off: Vec<_> = ALL.map(Card::on_an_off_beat).into();
+        let before: Vec<_> = ALL.map(Card::before_an_enemy_note).into();
+        let only = |card: Card| ALL.map(|c| c == card).to_vec();
+        assert_eq!(beat, only(KickDrum));
+        assert_eq!(off, only(Rimshot));
+        assert_eq!(before, only(CymbalChoke));
     }
 
     #[test]
     fn kinds_and_targets_match_the_deck_table() {
         let kinds: Vec<_> = ALL.map(Card::kind).into();
         use CardKind::*;
-        assert_eq!(kinds, [Attack, Skill, Attack, Attack, Skill]);
+        assert_eq!(
+            kinds,
+            [
+                Attack, Skill, Attack, Attack, Skill, Attack, Skill, Attack, Skill
+            ]
+        );
         let targeted: Vec<_> = ALL.map(Card::has_target).into();
-        assert_eq!(targeted, [true, false, true, false, false]);
+        assert_eq!(
+            targeted,
+            [true, false, true, false, false, true, false, true, false]
+        );
     }
 
     #[test]
@@ -165,7 +243,11 @@ mod tests {
                 "Guard Roll",
                 "Kick Drum",
                 "Snare Roll",
-                "Drum Fill"
+                "Drum Fill",
+                "Rimshot",
+                "Ghost Note",
+                "Breath",
+                "Cymbal Choke",
             ]
         );
         let text: Vec<_> = ALL.map(Card::text).into();
@@ -177,6 +259,10 @@ mod tests {
                 "On 1: 7 + stagger. Else 3",
                 "5 dmg to every enemy",
                 "Evade. Next attack +3",
+                "Off-beat only. 6 dmg",
+                "Next card +2 dmg/block",
+                "2 dmg, +2 per rest before",
+                "Cancel the next enemy note",
             ]
         );
         for card in ALL {

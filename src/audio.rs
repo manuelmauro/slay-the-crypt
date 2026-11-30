@@ -367,6 +367,54 @@ pub fn one_shot(sfx: Sfx) -> Vec<f32> {
             .collect(),
         Sfx::Screech => sweep(&mut noise, 0.16, |t| 900.0 + 15_000.0 * t, 18.0, 0.0),
         Sfx::Crack => sweep(&mut noise, 0.12, |t| 300.0 - 1500.0 * t, 30.0, 0.5),
+        Sfx::Rimshot => (0..samples(0.09))
+            .map(|n| {
+                let t = seconds(n);
+                ((TAU * 2400.0 * t).sin() * 0.5
+                    + (TAU * 330.0 * t).sin() * 0.3
+                    + noise.next() * 0.2)
+                    * (-t * 45.0).exp()
+            })
+            .collect(),
+        Sfx::GhostSnare => snare(&mut noise, 0.2),
+        Sfx::OpenHat => {
+            let mut last = 0.0;
+            (0..samples(0.35))
+                .map(|n| {
+                    let x = noise.next();
+                    let high = x - last;
+                    last = x;
+                    high * (-seconds(n) * 9.0).exp() * 0.3
+                })
+                .collect()
+        }
+        Sfx::Choke => {
+            let mut last = 0.0;
+            (0..samples(0.12))
+                .map(|n| {
+                    let x = noise.next();
+                    let high = x - last * 0.6;
+                    last = x;
+                    let t = seconds(n);
+                    let env = if t < 0.08 {
+                        1.0
+                    } else {
+                        (-(t - 0.08) * 80.0).exp()
+                    };
+                    high * env * 0.35
+                })
+                .collect()
+        }
+        Sfx::Whoosh => {
+            let mut low = 0.0f32;
+            (0..samples(0.3))
+                .map(|n| {
+                    let t = seconds(n);
+                    low += (noise.next() - low) * 0.08;
+                    low * (TAU * t / 0.6).sin() * 1.6
+                })
+                .collect()
+        }
         Sfx::Squelch => sweep(
             &mut noise,
             0.22,

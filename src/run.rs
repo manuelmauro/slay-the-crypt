@@ -283,6 +283,8 @@ pub fn refusal(error: PlaceError) -> &'static str {
         PlaceError::Overlaps => "Overlaps a placed card",
         PlaceError::OnEnemyNote => "A note would land on an enemy note",
         PlaceError::NotOnABeat => "Kick Drum must start on a beat",
+        PlaceError::NotOffBeat => "Rimshot goes between the beats",
+        PlaceError::NotBeforeEnemyNote => "Cymbal Choke goes right before an enemy note",
     }
 }
 

@@ -31,6 +31,11 @@ parry the enemies' with F.
 | F            |                                       | Parry enemy notes       |
 | Esc          | Pause                                 | Pause; resuming counts you back in |
 
+Some cards care where they sit: Rimshot only fits between the beats, Ghost
+Note boosts the card right after it, Breath hits harder after a silence, and
+Cymbal Choke cancels the enemy note right after it. In room 2 an Echo Wisp
+strikes just after your first note, wherever you put it.
+
 A card lands on its last note. A Miss fails only that card. If every note so
 far was clean, your last card is a finisher and adds 3. A Perfect parry blocks the hit and counters for 2, a Good one
 halves it. Perfect timing is ±40 ms and Good ±100 ms. While you perform, a line

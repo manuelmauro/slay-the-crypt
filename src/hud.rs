@@ -639,6 +639,8 @@ fn enemy_lines(combat: &Combat, i: usize) -> String {
         lines.push(format!("Airborne; open on {a}-{b}"));
     } else if e.winding_up() {
         lines.push("Winding up: SPLAT next".into());
+    } else if e.is_reactive() {
+        lines.push("Echoes after your first note".into());
     }
     lines.join("\n")
 }
@@ -1275,5 +1277,18 @@ mod tests {
             enemy_lines(&c, 2),
             "Green Slime\nHP 6/6\nWinding up: SPLAT next"
         );
+    }
+
+    #[test]
+    fn the_echo_wisp_shows_where_its_echo_is_and_why() {
+        let room = crypt_core::content::room_2();
+        let mut c = Combat::with_draw_order(&room, vec![StickStrike], 30);
+        assert_eq!(
+            enemy_lines(&c, 1),
+            "Echo Wisp\nHP 7/7\nEcho 3 on slot 1\nEchoes after your first note"
+        );
+        c.place(0, 5).unwrap();
+        assert!(enemy_lines(&c, 1).contains("Echo 3 on slot 6"));
+        assert_eq!(cell_view(&c, 6).text, "Echo 3");
     }
 }

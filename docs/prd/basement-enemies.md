@@ -54,6 +54,15 @@ are judged and resolved as `combat` FR-012 describes.
   **cannot be parried**. It is not judged: it lands at its slot's time, the
   parry key does nothing on it, and it does not count for Groove. Block and
   evade still work against it.
+- **FR-005** **Echo Wisp**, 7 HP. It **reacts** to the player's composition:
+  every turn it writes one **Echo**, dealing 3 damage, which can be parried, on
+  the first slot after the player's first note that holds no note. With no
+  player note on the staff it sits on slot 1; if no slot after the first note
+  is free, it writes nothing that turn. While composing, the Echo moves as the
+  player places and removes cards, so it never blocks a placement (`combat`
+  FR-007); once the performance starts, it stays where it is, except that a
+  stagger moves it like any other note. It teaches that where the player starts
+  playing decides where the hit comes.
 - **FR-004** The damage an enemy deals and the damage it takes follow `combat`
   FR-015. An enemy at 0 HP is removed at once, with its remaining notes
   (`combat` FR-013).

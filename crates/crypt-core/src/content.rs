@@ -50,7 +50,7 @@ pub fn room_2() -> Room {
     Room {
         name: "The Basement - Room 2",
         base_gold: 15,
-        enemies: vec![EnemySpec::skeleton(3), EnemySpec::skeleton(7)],
+        enemies: vec![EnemySpec::skeleton(3), EnemySpec::wisp()],
     }
 }
 
@@ -99,11 +99,11 @@ mod tests {
     }
 
     #[test]
-    fn room_2_skeletons_strike_on_beats_two_and_four() {
+    fn room_2_is_a_skeleton_and_an_echo_wisp() {
         let r = room_2();
         assert_eq!(r.base_gold, 15);
         assert_eq!(notes(r.enemies[0], 1), [vec![(3, Move::Strike)]]);
-        assert_eq!(notes(r.enemies[1], 1), [vec![(7, Move::Strike)]]);
+        assert_eq!(r.enemies[1].kind, EnemyKind::EchoWisp);
     }
 
     #[test]

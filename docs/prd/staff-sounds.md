@@ -57,6 +57,10 @@ written, over the song, without being judged.
   | Kick Drum    | a kick drum                             |
   | Snare Roll   | a snare drum, on each of its four notes |
   | Drum Fill    | a high tom, then a low tom              |
+  | Rimshot      | a sharp rimshot crack                   |
+  | Ghost Note   | a quiet snare                           |
+  | Breath       | an open hi-hat                          |
+  | Cymbal Choke | a cymbal cut short                      |
 
 - **FR-002** A note's voice plays at the moment the note is judged Perfect or
   Good (`beat-and-timing` FR-006), that is, on the player's press. A Perfect
@@ -73,8 +77,8 @@ written, over the song, without being judged.
   - parried **Perfect**: a bright metallic clang;
   - parried **Good**: the same clang, softer;
   - a **Miss**, or an unparryable note landing: the move's own hit sound, a
-    screech for the Bat's Swoop, a bony crack for the Skeleton's Strike and a
-    wet squelch for SPLAT.
+    screech for the Bat's Swoop, a bony crack for the Skeleton's Strike, a
+    wet squelch for SPLAT and a hollow whoosh for the Echo Wisp's Echo.
 
 ### The band
 

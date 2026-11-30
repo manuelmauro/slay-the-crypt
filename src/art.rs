@@ -24,6 +24,11 @@ pub enum Icon {
     WindUp,
     Stagger,
     Evade,
+    Rimshot,
+    Ghost,
+    Breath,
+    Choke,
+    Echo,
 }
 
 impl Icon {
@@ -34,6 +39,10 @@ impl Icon {
             Card::KickDrum => Icon::Kick,
             Card::SnareRoll => Icon::Snare,
             Card::DrumFill => Icon::Fill,
+            Card::Rimshot => Icon::Rimshot,
+            Card::GhostNote => Icon::Ghost,
+            Card::Breath => Icon::Breath,
+            Card::CymbalChoke => Icon::Choke,
         }
     }
 
@@ -42,6 +51,7 @@ impl Icon {
             Move::Swoop => Icon::Swoop,
             Move::Strike => Icon::Hit,
             Move::Splat => Icon::Splat,
+            Move::Echo => Icon::Echo,
         }
     }
 }
@@ -52,6 +62,7 @@ pub struct Art {
     pub bat: Handle<Image>,
     pub skeleton: Handle<Image>,
     pub slime: Handle<Image>,
+    pub wisp: Handle<Image>,
     icons: HashMap<Icon, Handle<Image>>,
 }
 
@@ -65,6 +76,7 @@ impl Art {
             EnemyKind::Bat => self.bat.clone(),
             EnemyKind::Skeleton => self.skeleton.clone(),
             EnemyKind::GreenSlime => self.slime.clone(),
+            EnemyKind::EchoWisp => self.wisp.clone(),
         }
     }
 }
@@ -203,6 +215,21 @@ pub const SLIME: &[&str] = &[
     "............",
 ];
 
+pub const WISP: &[&str] = &[
+    "............",
+    ".....cc.....",
+    "....cwwc....",
+    "...cwwwwc...",
+    "..cwkwwkwc..",
+    "..cwwwwwwc..",
+    "...cwkkwc...",
+    "...cwwwwc...",
+    "....cwwc.c..",
+    ".c...cc.c...",
+    "..c.c..c....",
+    "...c........",
+];
+
 const STRIKE: &[&str] = &[
     "......aw", ".....aw.", "....aw..", "...aw...", "y.aw....", ".yw.....", ".hy.....", "h..y....",
 ];
@@ -221,6 +248,26 @@ const SNARE: &[&str] = &[
 
 const FILL: &[&str] = &[
     "...ooo..", "....ooo.", ".....ooo", "oooooooo", "oooooooo", ".....ooo", "....ooo.", "...ooo..",
+];
+
+const RIMSHOT: &[&str] = &[
+    "y......y", ".y....y.", "..aaaa..", ".awwwwa.", "yawwwway", ".awwwwa.", "..aaaa..", "y......y",
+];
+
+const GHOST: &[&str] = &[
+    "..aaaa..", ".awwwwa.", "awkwwkwa", "awwwwwwa", "awwwwwwa", "awwwwwwa", "awawwawa", "a.a..a.a",
+];
+
+const BREATH: &[&str] = &[
+    "........", ".cc.....", "c..c....", "...c.cc.", "..c.c..c", ".c.....c", "c....cc.", "........",
+];
+
+const CHOKE: &[&str] = &[
+    "...yy...", ".yyyyyy.", "yyyyyyyy", "...ss...", "..ssss..", ".ssssss.", ".ssssss.", "..ssss..",
+];
+
+const ECHO: &[&str] = &[
+    "c......c", ".c....c.", "..cwwc..", ".cwwwwc.", ".cwwwwc.", "..cwwc..", ".c....c.", "c......c",
 ];
 
 const ARROW_UP: &[&str] = &[
@@ -256,6 +303,11 @@ fn load_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     icons.insert(Icon::Evade, add(FILL));
     icons.insert(Icon::WindUp, add(WIND_UP));
     icons.insert(Icon::Splat, add(SPLAT));
+    icons.insert(Icon::Rimshot, add(RIMSHOT));
+    icons.insert(Icon::Ghost, add(GHOST));
+    icons.insert(Icon::Breath, add(BREATH));
+    icons.insert(Icon::Choke, add(CHOKE));
+    icons.insert(Icon::Echo, add(ECHO));
     // A Swoop is a Fly turned upside down.
     let rows = rotate(ARROW_UP, 2);
     let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
@@ -265,6 +317,7 @@ fn load_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         bat: add(BAT),
         skeleton: add(SKELETON),
         slime: add(SLIME),
+        wisp: add(WISP),
         icons,
     });
 }
@@ -277,7 +330,7 @@ mod tests {
     fn every_bitmap_is_rectangular_and_coloured() {
         for rows in [
             PLAYER, BAT, SKELETON, SLIME, STRIKE, GUARD, KICK, SNARE, FILL, ARROW_UP, STAGGER, HIT,
-            WIND_UP, SPLAT,
+            WIND_UP, SPLAT, WISP, RIMSHOT, GHOST, BREATH, CHOKE, ECHO,
         ] {
             let (w, h, data) = bitmap(rows);
             assert_eq!(data.len(), (w * h * 4) as usize);

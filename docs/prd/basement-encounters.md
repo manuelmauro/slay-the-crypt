@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Basement Encounters
-description: 'The two hand-authored rooms of the demo: the tutorial room with one of each enemy, and the Skeleton pair that strike on beats 2 and 4.'
+description: 'The two hand-authored rooms of the demo: the tutorial room with one of each enemy, and a Skeleton and an Echo Wisp that answers the player''s composition.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -29,10 +29,10 @@ a specific playthrough can be written down and checked note for note.
 ## Approach
 
 Room 1 holds one of each enemy, and an ideal playthrough clears it in two
-turns without losing HP. Room 2 holds two Skeletons that strike on beats 2
-and 4 of every measure, so each turn the player must parry or block twice. A
-downbeat Kick Drum pushes the first Strike from slot 3 to slot 5, and a note
-already placed on slot 5 cancels it.
+turns without losing HP. Room 2 holds a Skeleton that strikes on beat 2
+and an Echo Wisp whose hit follows the player's first note, so the player
+chooses where one of the two hits lands. A downbeat Kick Drum pushes the
+Strike from slot 3 to slot 5, and a note already placed on slot 5 cancels it.
 
 Both rooms are in **The Basement**, in 4/4 at the chosen tempo (`beat-and-timing`
 FR-001). Enemies stand in the row
@@ -51,10 +51,10 @@ of `combat` FR-001 in the order listed.
   The Skeleton strikes on slot 5 every turn.
 - **FR-002** **Room 2**, base gold 15.
 
-  | Place | Enemy    | Strike on |
-  |-------|----------|-----------|
-  | 1     | Skeleton | slot 3    |
-  | 2     | Skeleton | slot 7    |
+  | Place | Enemy     | Plan                                  |
+  |-------|-----------|---------------------------------------|
+  | 1     | Skeleton  | Strike on slot 3                      |
+  | 2     | Echo Wisp | Echo after the player's first note    |
 
 - **FR-003** Normally the deck is shuffled (`demo` FR-004). Tests and the
   acceptance playthrough may instead fix the draw order.
