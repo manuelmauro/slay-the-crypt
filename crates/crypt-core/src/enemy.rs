@@ -53,7 +53,7 @@ pub const ANSWER_OFFSET: u8 = 4;
 /// The slots of the Bat's Swoop, turn by turn (basement-enemies FR-001).
 const BAT_SWOOPS: [u8; 2] = [3, 6];
 /// The slot of the Slime's SPLAT, on every other turn (basement-enemies FR-003).
-const SPLAT_SLOT: u8 = 7;
+pub const SPLAT_SLOT: u8 = 7;
 
 impl EnemyKind {
     pub fn max_hp(self) -> u32 {
@@ -77,6 +77,18 @@ impl EnemyKind {
             EnemyKind::BoneDrummer => "Bone Drummer",
             #[cfg(test)]
             EnemyKind::Dummy => "Dummy",
+        }
+    }
+}
+
+impl EnemyKind {
+    /// The name on its staff cells, short enough for one (onboarding FR-008).
+    pub fn short_name(self) -> &'static str {
+        match self {
+            EnemyKind::GreenSlime => "Slime",
+            EnemyKind::EchoWisp => "Wisp",
+            EnemyKind::BoneDrummer => "Drummer",
+            other => other.name(),
         }
     }
 }
@@ -253,6 +265,15 @@ impl Enemy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_names_fit_a_staff_cell() {
+        assert_eq!(EnemyKind::Bat.short_name(), "Bat");
+        assert_eq!(EnemyKind::Skeleton.short_name(), "Skeleton");
+        assert_eq!(EnemyKind::GreenSlime.short_name(), "Slime");
+        assert_eq!(EnemyKind::EchoWisp.short_name(), "Wisp");
+        assert_eq!(EnemyKind::BoneDrummer.short_name(), "Drummer");
+    }
 
     fn plan(spec: EnemySpec, turns: usize) -> Vec<Vec<(u8, Move)>> {
         let mut e = Enemy::new(EnemyId(0), spec);

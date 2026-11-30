@@ -12,7 +12,8 @@ just release   # build an optimised binary
 
 From the title screen, **Calibrate** once per session to set your input and
 visual offsets, pick a **Tempo** (70, 80 or 90 BPM; 80 by default), then
-**Start**.
+**Start**. The first Start of a session opens **How to Play**, six pages that
+explain the whole game, its enemies included; it is on the title screen too.
 
 Each turn is one measure. First you **compose**: the enemies' notes are
 already on the eight-slot staff, and you place cards around them. Nothing is
@@ -44,7 +45,7 @@ A run is three rooms of The Basement and its boss. In room 2 an Echo Wisp
 strikes just after your first note, wherever you put it. Room 3 brings back
 the Bat, the Skeleton and the Slime with their attacks bunched together.
 The Bone Drummer plays a call on the first half of the measure: play it
-back on the second half (a call on 1 and 3 is answered on 5 and 7, and
+back on the second half (a call on 1 and 2 is answered on 3 and 4, and
 nothing else there) to hit it for 8, or take its drum solo. Below half HP
 its calls get longer and its solo harder. Beat it to win.
 
@@ -56,6 +57,12 @@ beat, and each note shows its key. Every card has its own drum sound, so
 what you compose is a drum part you then play over the band, whose own kick
 and snare step back while you perform. A clean measure raises
 your Groove, which adds damage to your attacks, and losing HP resets it.
+
+On screen a slot is named by its count, 1 & 2 & 3 & 4 &. Every enemy note
+names its owner, and each enemy's panel says how to answer its moves: parry F,
+or block it. While composing, the panel on the right describes whatever is
+under the cursor: what a Perfect parry, a Good one or a Miss would do to you,
+what a card's note does, or what an opening or an answer slot is for.
 
 ## Layout
 
