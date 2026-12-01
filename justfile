@@ -11,6 +11,18 @@ dev *args:
 release:
     cargo build --release
 
+# Install the wasm-bindgen CLI matching the wasm-bindgen version in Cargo.lock
+install-wasm-bindgen:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version="$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')"
+    if [ "$(wasm-bindgen --version 2>/dev/null)" = "wasm-bindgen $version" ]; then
+        echo "wasm-bindgen $version is already installed"
+    else
+        # --force: a cached ~/.cargo/bin may hold a binary cargo has no record of
+        cargo install wasm-bindgen-cli --locked --force --version "$version"
+    fi
+
 # Build the browser version into target/web and zip it for itch.io
 web:
     cargo build --release --target wasm32-unknown-unknown
