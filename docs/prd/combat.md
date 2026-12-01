@@ -1,7 +1,7 @@
 ---
 type: Product Requirements Document
 title: Combat Rules
-description: 'Turn-based card combat in two phases: compose a measure by placing cards on a one-lane staff around the enemies'' notes, then perform it in time. Failed cards, the finisher, parries, block and evade, Groove, victory and defeat.'
+description: 'Turn-based card combat in two phases: compose two measures by placing cards on a one-lane staff around the enemies'' notes, then perform them in time. Failed cards, the finisher, parries, block and evade, Groove, victory and defeat.'
 tags: []
 generated:
   by: arkouda/0.8.0
@@ -26,11 +26,14 @@ A fight has to ask for two different skills without asking for both at once:
 deciding what to play, and playing it in time. An earlier draft made every
 beat a decision under time pressure. At 90 BPM that left about 667 ms to read
 the enemies, choose a card and hit the beat, which was too much to take in.
+A later draft gave each slot an eighth note, and a playtester found hitting
+both a beat and its "and" too hardcore at 70 to 90 BPM, so each slot is now a
+quarter note: half the hit rate at the same song tempo.
 
 Splitting each turn into an untimed **composing** phase and a timed
 **performance** keeps the deckbuilder's thinking and the rhythm game's
 execution, one after the other. Composing is where the deck matters: cards
-compete for room in the measure and have to fit around what the enemies will
+compete for room on the staff and have to fit around what the enemies will
 do. Performing is where timing matters: how well each note is played scales
 what the cards do.
 
@@ -40,13 +43,14 @@ test of that.
 
 ## Approach
 
-The player faces a row of enemies. Each turn is one measure, shown as a
-**staff** of eight slots on a single lane. The enemies' notes for the coming
-measure are already written on it. The player composes by placing cards from
-their hand on the free slots, then performs the measure: the music counts in,
+The player faces a row of enemies. Each turn is two measures, shown as a
+**staff** of eight slots, one per beat, on a single lane. The enemies' notes
+for the coming turn are already written on it. The player composes by placing
+cards from their hand on the free slots, then performs the staff: the music
+counts in,
 and the player plays their own notes with one key and parries the enemies'
 notes with another. Cards resolve as they are played. A missed note fails
-only its own card, and a measure played cleanly up to its last card earns that
+only its own card, and a staff played cleanly up to its last card earns that
 card a **finisher**. The music keeps looping the whole time, so the pulse never
 stops.
 
@@ -64,11 +68,12 @@ stops.
 ### Turns and the staff
 
 - **FR-003** A fight is a sequence of **turns**. Each turn has a **composing
-  phase**, then a one-measure count-in, then a **performance** of one measure
-  (`beat-and-timing` FR-003).
-- **FR-004** The **staff** is one measure divided into eight **slots** of an
-  eighth note each, numbered 1 to 8. Slots 1, 3, 5 and 7 fall on the beats;
-  slot 1 is the **downbeat**. Each slot holds at most one **note**: one of the
+  phase**, then a one-measure count-in, then a **performance** of the staff's
+  two measures (`beat-and-timing` FR-002, FR-003).
+- **FR-004** The **staff** is two measures divided into eight **slots** of a
+  quarter note (one beat) each, numbered 1 to 8. Slots 1, 3, 5 and 7 are the
+  **odd beats** and slots 2, 4, 6 and 8 the **even beats**; slot 1 is the
+  **downbeat**. Each slot holds at most one **note**: one of the
   player's, or one of an enemy's.
 
 ### Deck and hand
@@ -87,7 +92,7 @@ stops.
 ### Composing
 
 - **FR-007** At the start of the composing phase, each living enemy writes its
-  notes for the coming measure on the staff (`basement-enemies`). The player
+  notes for the coming turn on the staff (`basement-enemies`). The player
   then places cards from their hand on the staff. A card covers as many
   consecutive slots as its **length**, starting at the slot the player chooses,
   and has a **pattern** that says which of those slots hold its notes; the
@@ -134,15 +139,15 @@ stops.
 
   Parrying is independent of the player's cards: enemy notes are judged
   whether or not any card has failed.
-- **FR-013** Within the measure, things happen in time order, slot by slot. An
+- **FR-013** Within the performance, things happen in time order, slot by slot. An
   enemy that reaches 0 HP is removed at once, and its remaining notes are
   removed from the staff. The room is **cleared** as soon as no enemy remains,
   and the turn stops at that point. If the player reaches 0 HP, the run ends at
   once (`demo` FR-007).
-- **FR-014** At the end of the measure, a boss's call is settled first
+- **FR-014** At the end of the performance, a boss's call is settled first
   (`basement-enemies` FR-006); if that ends the room or the run, nothing
   else happens. Then all block and evade expire, an unused
-  fill bonus and any counter bonus expire, the Groove for the measure is settled (FR-018), and the
+  fill bonus and any counter bonus expire, the Groove for the turn is settled (FR-018), and the
   next turn begins.
 
 ### Damage, block and evade
@@ -161,15 +166,15 @@ stops.
 ### Groove and gold
 
 - **FR-018** **Groove** has a tier from ×1 to ×4. It starts each room at ×1. At
-  the end of each measure:
-  - if the player lost HP during the measure, the tier becomes ×1;
-  - otherwise, if every judged note of the measure was Perfect or Good, the
+  the end of each performance:
+  - if the player lost HP during the performance, the tier becomes ×1;
+  - otherwise, if every judged note of the performance was Perfect or Good, the
     tier rises by one, capped at ×4. The skipped notes of a failed card and
     unparryable enemy notes
     are not judged and do not count;
   - otherwise the tier falls by one, never below ×1.
 
-  Lock In changes this settling for its measure (`card-rewards` FR-011).
+  Lock In changes this settling for its turn (`card-rewards` FR-011).
 - **FR-019** Every Attack card deals 1 extra damage for each Groove tier above
   ×1, to each enemy it hits.
 - **FR-020** **Gold.** When a room is cleared, the player gains the room's base
@@ -177,7 +182,7 @@ stops.
 
 ### Telegraphs and interface
 
-- **FR-021** The enemies' notes for the coming measure are their telegraph:
+- **FR-021** The enemies' notes for the coming turn are their telegraph:
   each shows which enemy it belongs to, what it does, and its damage. A note
   that cannot be parried looks different. Each enemy also shows its state when
   one applies (airborne, staggered) and its HP. `onboarding` FR-007 to
@@ -191,7 +196,7 @@ stops.
 ### Finisher
 
 - **FR-023** When the player's last card on the staff resolves, and every
-  note judged in the measure so far was Perfect or Good, that card is a
+  note judged in the performance so far was Perfect or Good, that card is a
   **finisher**: an Attack deals 3 extra damage to each enemy it hits, and a
   card that gains block gains 3 extra block. Any other Skill gains nothing
   extra. Enemy notes judged after the finisher do not take it
@@ -202,15 +207,15 @@ stops.
 - more than one lane. Lanes for kick, snare and cymbal are a possible later
   constraint and source of difficulty, once one lane is proven;
 - a chain, where a Miss also fails every later card, and an all-or-nothing
-  measure. Failing only the missed card means a single mistake costs exactly
-  what was fumbled; the finisher and Groove reward playing the whole measure
+  performance. Failing only the missed card means a single mistake costs exactly
+  what was fumbled; the finisher and Groove reward playing the whole staff
   cleanly instead;
 - a board, positions or movement. They made the game play like a grid-based
   rhythm crawler;
 - enemy block, enemy buffs, and status effects other than stagger and
   airborne;
 - cards that cost anything other than room on the staff;
-- measures longer than eight slots, notes shorter than an eighth, and
+- a staff longer than eight slots, notes shorter than a quarter note, and
   sustained notes.
 
 ## Success Metrics
@@ -227,7 +232,7 @@ stops.
 
 ## Open Questions
 
-- Five cards for eight slots: is the measure too roomy or too tight?
+- Five cards for eight slots: is the staff too roomy or too tight?
 - Is +3 the right size for the finisher, and should it grow with Groove?
 - Should the hit and parry keys be the same key, with the note's owner
   deciding what a press means?

@@ -22,16 +22,16 @@ Draft
 
 ## Problem
 
-The player composes a measure by placing cards on the staff, then performs it
+The player composes a turn by placing cards on the staff, then performs it
 in time (`combat`), but the performance is silent: the song plays, and the
 player's presses only change numbers on the screen. Nothing tells the ear that
-the measure they wrote is the measure they are playing. Placement matters only
-for the rules, and a clean measure feels the same as a sloppy one until the
+the staff they wrote is the staff they are playing. Placement matters only
+for the rules, and a clean turn feels the same as a sloppy one until the
 damage is counted.
 
 The Drummer is a drummer. When the player composes, they should be writing a
 drum part, and when they perform, they should hear themselves play it over the
-band. A clean measure should sound like a groove they made, and a Miss should
+band. A clean turn should sound like a groove they made, and a Miss should
 sound like a mistake. That feeling is the game's identity, and no other
 deckbuilder has it.
 
@@ -41,7 +41,7 @@ Each card has a **voice**, a drum sound that plays on each of its notes when
 the note is played. Each enemy move has a sound too, so the enemies' part is
 heard. During a performance the song's own kick and snare step back, so the
 player's drum part takes their place over the bass, melody and hi-hats. While
-composing, the player can **audition** the measure: hear it played once, as
+composing, the player can **audition** the staff: hear it played once, as
 written, over the song, without being judged.
 
 ## Requirements
@@ -77,7 +77,7 @@ written, over the song, without being judged.
   note plays at full volume and a Good one slightly softer.
 - **FR-003** A note judged a **Miss** plays a short, dull, muted thud instead
   of its voice. The notes a failed card skips (`combat` FR-011) play nothing,
-  so the rest of a failed card is an audible hole in the measure.
+  so the rest of a failed card is an audible hole in the drum part.
 - **FR-004** A **finisher** (`combat` FR-023) adds a crash cymbal over its
   voice.
 
@@ -97,21 +97,22 @@ written, over the song, without being judged.
   sample: the **kit**, its kick and snare, and the **band**, its bass, melody
   and hi-hats. The song clock follows the band (`audio-playback-is-the-beat-clock`).
 - **FR-007** During a performance, from the start of its count-in until the
-  end of its measure, the kit plays at 30 % volume, so the player's drum part
+  end of the performance, the kit plays at 30 % volume, so the player's drum part
   stands out without losing the beat. At other times, it plays at full volume.
 
 ### Audition
 
-- **FR-008** While composing, **Space** auditions the measure: on the song's
+- **FR-008** While composing, **Space** auditions the staff: on the song's
   next downbeat, every note on the staff plays its sound at its slot's time,
-  the player's cards with their voices (FR-001) and the enemies' notes with
-  their hit sounds (FR-005), once, over the song with the kit at 30 %. Nothing
-  is judged and nothing in the fight changes. A playhead sweeps the staff while
-  it plays.
+  one beat per slot as in a performance (`beat-and-timing` FR-002), the
+  player's cards with their voices (FR-001) and the enemies' notes with their
+  hit sounds (FR-005), once, over the song with the kit at 30 %. Nothing is
+  judged and nothing in the fight changes. A playhead sweeps the staff's two
+  measures while it plays.
 - **FR-009** Changing the staff during an audition (placing, removing or
   retargeting a card), pressing Space again, or ending the composing phase
   stops the audition at once.
-- **FR-010** At the end of a measure against the Bone Drummer
+- **FR-010** At the end of a performance against the Bone Drummer
   (`basement-enemies` FR-006), an answered call sounds a crash, and an
   unanswered one the snare hit of its drum solo.
 
@@ -129,9 +130,9 @@ written, over the song, without being judged.
   unit test, and each voice is distinct from the others.
 - The kit and band parts have the same length in samples at every tempo, and
   together match the song as it plays today.
-- In playtests, players describe a measure by how it sounded, not only by the
+- In playtests, players describe a turn by how it sounded, not only by the
   damage it did.
-- In playtests, most players audition at least one measure without being told
+- In playtests, most players audition at least one turn without being told
   to.
 
 ## Open Questions

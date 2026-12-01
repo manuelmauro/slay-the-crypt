@@ -22,17 +22,23 @@ Draft
 
 ## Problem
 
-The game asks the player to play each measure they compose in time, so the
+The game asks the player to play each turn they compose in time, so the
 beat has to be exact and the judgement of each press has to feel fair. Timing that feels unfair is the
 fastest way to lose a player in a rhythm game. Audio output and displays both
 add latency that varies between machines, so the game cannot assume that a
 press heard and seen as "on the beat" arrives on the beat.
 
+The pace has to be playable too. With a slot on every eighth note, a
+playtester found hitting both a beat and the "and" after it too hardcore at
+70 to 90 BPM, so each slot is a quarter note: the song keeps its tempo and
+the player hits at most once per beat, half the earlier rate.
+
 ## Approach
 
 The music is the clock (`audio-playback-is-the-beat-clock`), and it never
 stops during a room: it keeps looping while the player composes. Each
-performance starts on a whole measure of the song after a count-in. Every note
+performance starts on a whole measure of the song after a count-in and lasts
+two measures, one beat per slot of the staff. Every note
 on the staff has a timing window, takes at most one press of its key, and is
 judged exactly once: on its press, or as a Miss when its window closes. Two
 calibration offsets, one for input and one for visuals, absorb each machine's
@@ -47,11 +53,12 @@ latency.
   FR-001). The default is 80 BPM, so beats are 750 ms apart. The tempo never
   changes during a room. The song's data states the song time of its first
   beat.
-- **FR-002** A performance measure starts on a downbeat of the song. Slot *s*
-  of the staff (`combat` FR-004) falls (*s* − 1) eighth notes after that
-  downbeat, so the eight slots are 333.33 ms apart. The time of every slot
-  follows from the measure's start and the tempo. It is never accumulated from
-  frame times.
+- **FR-002** A performance starts on a downbeat of the song and lasts the
+  staff's two measures (eight beats). Slot *s* of the staff (`combat` FR-004)
+  falls (*s* − 1) beats (quarter notes) after that downbeat, so at 80 BPM the
+  eight slots are 750 ms apart. The time of every slot follows from the
+  performance's start and the tempo. It is never accumulated from frame
+  times.
 - **FR-003** When the player ends the composing phase, the **count-in** starts
   on the song's next downbeat: one measure of four beats, then the
   performance. During the count-in the screen counts 4, 3, 2, 1 on its beats,
@@ -114,7 +121,7 @@ latency.
 
 ## Non-Goals
 
-- tempo changes during a room, swing, notes shorter than an eighth, and time
+- tempo changes during a room, swing, notes shorter than a quarter note, and time
   signatures other than 4/4;
 - automatic latency detection, and per-device calibration profiles;
 - keeping calibration between sessions.
@@ -130,6 +137,6 @@ latency.
 
 ## Open Questions
 
-- Eighth notes are at least 333 ms apart at the fastest tempo, 90 BPM, so two
+- Slots are at least 667 ms apart at the fastest tempo, 90 BPM, so two
   windows of ±100 ms never overlap. Faster songs or shorter notes would need a rule for overlapping
   windows.

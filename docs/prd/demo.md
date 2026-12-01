@@ -28,7 +28,7 @@ Draft
 ## Problem
 
 slay-the-crypt rests on one untested idea: a deckbuilder where **each turn is
-a measure of music**. The player composes the measure by placing cards around
+two measures of music**. The player composes them by placing cards around
 the enemies' notes, then performs it in time, and how well they play decides
 what the cards do. Whether that is fun depends on things only a playable build
 can show: whether composing reads as a puzzle and not a chore, whether the
@@ -66,11 +66,11 @@ or defeat screen, and nothing else.
   HP is 30 at the start of room 1 and carries over unchanged into each
   later room.
 - **FR-005** When a room is cleared or the player is defeated, the rest of
-  that measure still plays: the playhead runs to the end of the bar, a banner
+  that performance still plays: the playhead runs to the end of the staff, a banner
   over the staff says **ROOM CLEARED** with the gold gained, or **DEFEATED**,
   and the player's cards still on the staff are shown dimmed and have no
-  effect. Keys other than Escape do nothing until the measure ends. A room
-  that ends at the very end of a measure (a boss's call, `combat` FR-014)
+  effect. Keys other than Escape do nothing until the performance ends. A room
+  that ends at the very end of a performance (a boss's call, `combat` FR-014)
   shows its banner for one more measure. Then, after a room before the boss,
   the card reward is offered (`card-rewards` FR-003, FR-004) and the next
   room follows it; after the boss room, the victory screen opens (FR-006); after a defeat, the defeat screen opens (FR-007). The
@@ -78,13 +78,13 @@ or defeat screen, and nothing else.
 - **FR-006** When the boss room has been cleared (FR-005), the victory screen
   shows: turns taken in each room reached, HP remaining, total gold, the number of Perfect, Good and Miss
   grades over the whole run, and the deck (`card-rewards` FR-007). From there the player returns to the title screen.
-- **FR-007** When the player's HP reaches 0, the run ends: after the measure
+- **FR-007** When the player's HP reaches 0, the run ends: after the performance
   (FR-005), the defeat screen shows the same statistics as FR-006, counted up to that note.
   It offers **Retry**, which starts a new run from room 1, and **Title**.
 - **FR-008** Pressing Escape during a room pauses it. The music and the clock
   stop, and nothing is judged while paused. Pausing while composing changes
   nothing else. Resuming a performance plays a one-measure count-in
-  (`beat-and-timing` FR-003), and the rest of the measure moves by whole
+  (`beat-and-timing` FR-003), and the rest of the performance moves by whole
   measures, so every unjudged note keeps its slot.
 - **FR-009** During a room, all of the following are visible at once without
   scrolling, in a 1280×720 window: the row of enemies with their HP and state,

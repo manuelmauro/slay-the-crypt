@@ -104,14 +104,14 @@ pub fn pages() -> Vec<Page> {
                 format!(
                     "Each turn is two measures of music: {SLOTS} slots, one per beat, counted 1 to {SLOTS}."
                 ),
-                "First the enemies write their attacks on the measure. Then you COMPOSE: \
+                "First the enemies write their attacks on the staff. Then you COMPOSE: \
                  place cards from your hand in the free slots around them. Then you \
-                 PERFORM: the measure plays, and you play your notes in time with the music."
+                 PERFORM: the staff plays, and you play your notes in time with the music."
                     .into(),
                 "How well you play decides what your cards do. Defeat every enemy to \
                  clear the room. At 0 HP the run is over."
                     .into(),
-                "Below, a measure: a Kick Drum and its rest, a Skeleton's Strike, a Stick \
+                "Below, a staff: a Kick Drum and its rest, a Skeleton's Strike, a Stick \
                  Strike, a Guard Roll and its rest, and a Slime's SPLAT."
                     .into(),
             ],
@@ -140,7 +140,7 @@ pub fn pages() -> Vec<Page> {
                  cards must start on an odd beat (1 3 5 7), others on an even beat (2 4 6 8)."
                     .into(),
                 "Attacks hit the enemy named on the staff. Up and Down change it.".into(),
-                "Space plays the measure so you can hear it first. Enter starts the \
+                "Space plays the staff so you can hear it first. Enter starts the \
                  performance. Nothing is timed while you compose."
                     .into(),
             ],
@@ -149,7 +149,7 @@ pub fn pages() -> Vec<Page> {
         page(
             "PERFORMING",
             &[
-                "After a count-in of four beats, a line sweeps across the measure. Press J \
+                "After a count-in of four beats, a line sweeps across the staff. Press J \
                  on each of your notes as the line crosses it. Each note's cell fills up \
                  during the beat before it."
                     .into(),
@@ -203,7 +203,7 @@ pub fn pages() -> Vec<Page> {
                      drops it to x1. Each tier above x1 adds 1 damage to every attack."
                 ),
                 format!(
-                    "If the measure is still clean when your last card resolves, that card \
+                    "If the turn is still clean when your last card resolves, that card \
                      is a FINISHER: +{FINISHER_BONUS} damage, or +{FINISHER_BONUS} block."
                 ),
                 "The gold for a cleared room is multiplied by your Groove.".into(),
@@ -225,7 +225,7 @@ pub fn pages() -> Vec<Page> {
                 ),
                 format!(
                     "Skeleton, {SKELETON_HP} HP. Strike: {SKELETON_DAMAGE} damage. A Kick \
-                     Drum on 1 staggers it, pushing its Strike a beat later."
+                     Drum on 1 staggers it, pushing its Strike two beats later."
                 ),
                 format!(
                     "Green Slime, {SLIME_HP} HP. It winds up for a turn, then SPLATs for \

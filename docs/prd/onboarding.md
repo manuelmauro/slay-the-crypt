@@ -56,13 +56,13 @@ slot is always named by its count, as the staff labels it.
   the first. Escape leaves the guide from any page.
 - **FR-004** The guide has these pages, in order. Every number in them comes
   from the rules, so the guide cannot disagree with the game:
-  1. **The idea**: a turn is one measure of eight slots counted 1 & 2 & 3 &
-     4 &; the enemies write their notes first; the player composes around
-     them, then performs the measure in time, and how well they play decides
+  1. **The idea**: a turn is two measures of eight slots, one per beat,
+     counted 1 to 8; the enemies write their notes first; the player composes
+     around them, then performs the staff in time, and how well they play decides
      what the cards do.
   2. **Composing**: the hand of five cards keyed 1 to 5, patterns (`x` a
      note, `.` a rest), the cursor, placing and taking back, what blocks a
-     placement, targets, hearing the measure and starting it. Nothing is
+     placement, targets, hearing the staff and starting it. Nothing is
      timed.
   3. **Performing**: the count-in and the playhead, J on the player's notes,
      the Perfect and Good windows (`beat-and-timing` FR-006), a card working
@@ -79,7 +79,7 @@ slot is always named by its count, as the staff labels it.
      and how to beat it (`basement-enemies`), the boss's call and answer
      included.
 - **FR-005** Pages 1 and 4 show a row of example staff cells drawn exactly
-  as the staff draws them (`combat` FR-021): page 1 a full measure with the
+  as the staff draws them (`combat` FR-021): page 1 a full staff with the
   count over each cell, page 4 a parryable enemy note, a note that cannot
   be parried and one of the player's notes.
 - **FR-006** Every line of the guide fits the 1280×720 window without
@@ -87,13 +87,13 @@ slot is always named by its count, as the staff labels it.
 
 ### Telegraphs
 
-- **FR-007** On screen, a slot is named by its **count**: slot 1 is "1",
-  slot 2 "1&", slot 3 "2", and so on to slot 8, "4&". The staff labels each
-  cell with its count, and every enemy panel, inspector line and notice
-  uses counts, never slot numbers.
+- **FR-007** On screen, a slot is named by its **count**, the number of its
+  beat on the staff: slot 1 is "1", slot 2 "2", and so on to slot 8, "8".
+  The staff labels each cell with its count, and every enemy panel,
+  inspector line and notice uses counts.
 - **FR-008** An enemy note's staff cell shows its owner's short name above
   the move and its damage (`combat` FR-021). An enemy's panel lists each of
-  its moves this measure as the move, its damage, its counts and how to
+  its moves this turn as the move, its damage, its counts and how to
   answer it: "parry F" if it can be parried, and "block it" if not.
 - **FR-009** While composing, the side panel's **inspector** describes the
   slot under the cursor, headed by its count:

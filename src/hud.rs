@@ -390,8 +390,8 @@ fn left_panel(parent: &mut ChildSpawnerCommands) {
                 "<- ->  move the cursor",
                 "Up/Dn  change its target",
                 "Bksp   take it back",
-                "Space  hear the measure",
-                "Enter  play the measure",
+                "Space  hear the staff",
+                "Enter  play the staff",
             ] {
                 p.spawn(ui::text(line, 13.0, palette::TEXT));
             }

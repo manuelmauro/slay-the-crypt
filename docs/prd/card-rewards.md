@@ -36,11 +36,11 @@ FR-001), and every room shuffles it afresh. After each cleared room that is
 not the last, the player is offered three cards and takes one, or none.
 
 The cards on offer come from a **reward pool** built around three **styles**,
-each a different answer to "what makes a measure good?":
+each a different answer to "what makes a turn good?":
 
-- **Groove** rewards playing whole measures cleanly: cards that grow with the
+- **Groove** rewards playing whole turns cleanly: cards that grow with the
   Groove tier, or that protect it.
-- **Syncopation** lives between the beats and in the silences: off-beat and
+- **Syncopation** lives on the even beats and in the silences: even-beat and
   rest-shaped cards that hit hard and are hard to play.
 - **Control** works on the enemies' notes: cancelling them, moving them, and
   paying off parries.
@@ -67,7 +67,7 @@ three ways to play. The four positional cards of `drummer-starter-deck`
   `drummer-starter-deck` FR-006 to FR-009; the others in FR-008 to FR-017
   below. The starter deck's cards are in no style and are never offered.
 - **FR-003** **The offer.** When a room that is not the run's last has been
-  cleared and its measure has played out (`demo` FR-005), the player is
+  cleared and its performance has played out (`demo` FR-005), the player is
   offered three cards: one from each style's pool, each chosen at random with
   equal chance, shown in the order Groove, Syncopation, Control. The choice
   comes from the run's seed, so the same seed offers the same cards. Tests may
@@ -96,45 +96,45 @@ says Skill. As for every Attack, Groove (`combat` FR-019), the fill bonus
 finisher (`combat` FR-023) add to its damage, and it misses an airborne Bat
 (`basement-enemies` FR-001).
 
-| Card         | Style       | Type   | Length | Pattern    | Placement rule   | Effect                                                                   | Perfect bonus |
-|--------------|-------------|--------|--------|------------|------------------|--------------------------------------------------------------------------|---------------|
-| Backbeat     | Groove      | Attack | 1      | `x`        | on beat 2 or 4   | Deal 3 damage, +2 for each Groove tier above ×1.                          | +2 damage     |
-| Steady Hands | Groove      | Skill  | 2      | `x.`       | none             | Gain 3 block, +2 for each Groove tier above ×1.                           | +2 block      |
-| Crescendo    | Groove      | Attack | 3      | `xxx`      | none             | Deal 5 damage, or 10 if the measure is clean so far.                      | +2 damage     |
-| Lock In      | Groove      | Skill  | 1      | `x`        | none             | Groove cannot fall at the end of this measure.                           | It rises by one instead |
-| Upstroke     | Syncopation | Attack | 4      | `.x.x`     | starts on a beat | Deal 9 damage.                                                            | +4 damage     |
-| Push         | Syncopation | Attack | 1      | `x`        | on an off-beat   | Deal 10 damage. If it fails, lose 3 HP.                                   | +3 damage     |
-| Clave        | Syncopation | Attack | 8      | `x..x..x.` | none             | Deal 15 damage.                                                           | +5 damage     |
-| Sidestick    | Control     | Skill  | 1      | `x`        | none             | Your parries this measure deal 3 more damage back.                       | 5 instead of 3 |
-| Cowbell      | Control     | Attack | 2      | `x.`       | none             | Deal 2 damage and stagger the target.                                     | +2 damage     |
-| Cross Stick  | Control     | Skill  | 2      | `xx`       | none             | Gain 2 block for each enemy note still to come this measure.             | 3 per note    |
+| Card         | Style       | Type   | Length | Pattern    | Placement rule        | Effect                                                                   | Perfect bonus |
+|--------------|-------------|--------|--------|------------|-----------------------|--------------------------------------------------------------------------|---------------|
+| Backbeat     | Groove      | Attack | 1      | `x`        | on beat 3 or 7        | Deal 3 damage, +2 for each Groove tier above ×1.                          | +2 damage     |
+| Steady Hands | Groove      | Skill  | 2      | `x.`       | none                  | Gain 3 block, +2 for each Groove tier above ×1.                           | +2 block      |
+| Crescendo    | Groove      | Attack | 3      | `xxx`      | none                  | Deal 5 damage, or 10 if the turn is clean so far.                         | +2 damage     |
+| Lock In      | Groove      | Skill  | 1      | `x`        | none                  | Groove cannot fall at the end of this turn.                              | It rises by one instead |
+| Upstroke     | Syncopation | Attack | 4      | `.x.x`     | starts on an odd beat | Deal 9 damage.                                                            | +4 damage     |
+| Push         | Syncopation | Attack | 1      | `x`        | on an even beat       | Deal 10 damage. If it fails, lose 3 HP.                                   | +3 damage     |
+| Clave        | Syncopation | Attack | 8      | `x..x..x.` | none                  | Deal 15 damage.                                                           | +5 damage     |
+| Sidestick    | Control     | Skill  | 1      | `x`        | none                  | Your parries this turn deal 3 more damage back.                          | 5 instead of 3 |
+| Cowbell      | Control     | Attack | 2      | `x.`       | none                  | Deal 2 damage and stagger the target.                                     | +2 damage     |
+| Cross Stick  | Control     | Skill  | 2      | `xx`       | none                  | Gain 2 block for each enemy note still to come this turn.                | 3 per note    |
 
-- **FR-008** **Backbeat.** "On beat 2 or 4" means slot 3 or 7. Its +2 per
+- **FR-008** **Backbeat.** "On beat 3 or 7" means slot 3 or 7. Its +2 per
   Groove tier is on top of `combat` FR-019's +1.
 - **FR-009** **Steady Hands.** The Groove tier is the one when it resolves.
 - **FR-010** **Crescendo.** "Clean so far" means that, when it resolves, no
-  note judged in the measure has been a Miss (`combat` FR-018), enemy notes
+  note judged in the turn has been a Miss (`combat` FR-018), enemy notes
   included. Its own notes are clean, or it would have failed. The Perfect
   bonus adds to the 5 or the 10.
-- **FR-011** **Lock In.** At the end of the measure in which it resolved,
+- **FR-011** **Lock In.** At the end of the turn in which it resolved,
   Groove is settled as usual (`combat` FR-018), except that it ends no lower
   than it started, even if the player lost HP. If Lock In resolved Perfect,
   Groove instead rises by one, capped at ×4, whatever happened. Lock In gains
   no block, so a ghost bonus or the finisher adds nothing to it.
-- **FR-012** **Upstroke.** "Starts on a beat" means slot 1, 3 or 5, so its
-  two notes fall on off-beats.
-- **FR-013** **Push.** "On an off-beat" means slot 2, 4, 6 or 8. If Push
+- **FR-012** **Upstroke.** "Starts on an odd beat" means slot 1, 3 or 5, so
+  its two notes fall on even beats.
+- **FR-013** **Push.** "On an even beat" means slot 2, 4, 6 or 8. If Push
   fails (`combat` FR-011), the player loses 3 HP at once. Block and evade do
   not prevent it, it counts as losing HP for Groove (`combat` FR-018), and it
   can defeat the player.
-- **FR-014** **Clave.** It covers the whole measure, so it can only start on
+- **FR-014** **Clave.** It covers the whole staff, so it can only start on
   slot 1. Its rests may lie over enemy notes (`combat` FR-007).
 - **FR-015** **Sidestick.** When it resolves, it grants a **counter bonus**
-  of 3, or 5 if Perfect. For the rest of the measure, every parried enemy
+  of 3, or 5 if Perfect. For the rest of the turn, every parried enemy
   note also deals the counter bonus to its enemy: a Perfect parry deals its
   counter (`combat` FR-012) plus the bonus, and a Good parry, which still
   halves the damage, deals the bonus. A second Sidestick replaces the bonus
-  instead of adding to it. It expires at the end of the measure.
+  instead of adding to it. It expires at the end of the turn.
 - **FR-016** **Cowbell.** The stagger is that of `drummer-starter-deck`
   FR-002: it happens only if the target survives the damage, and it moves the
   target's notes after Cowbell's note. Unlike Kick Drum, it staggers from any
@@ -155,7 +155,7 @@ finisher (`combat` FR-023) add to its damage, and it misses an airborne Bat
 ## Success Metrics
 
 - Every new card's effect and Perfect bonus has a test, and each placement
-  rule has a paired test: same measure, card moved by one slot, opposite
+  rule has a paired test: same turn, card moved by one slot, opposite
   outcome.
 - The offer, the take and the skip, and the deck carried into the next room,
   are tested through a headless app.
@@ -167,5 +167,5 @@ finisher (`combat` FR-023) add to its damage, and it misses an airborne Bat
 
 - Is one card per style the right offer, or does a free choice of three from
   the whole pool make better decks?
-- Clave takes the whole measure: is 15 damage enough to pay for a turn with
+- Clave takes the whole staff: is 15 damage enough to pay for a turn with
   one card?
