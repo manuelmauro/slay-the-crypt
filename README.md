@@ -13,8 +13,9 @@ the last. It plays with the keyboard or a gamepad.
 
 ## Play
 
-Play it in the browser on [itch.io](https://gedl.itch.io/slay-the-crypt), or
-build it yourself:
+Play it in the browser on [itch.io](https://gedl.itch.io/slay-the-crypt) or
+[GitHub Pages](https://manuelmauro.github.io/slay-the-crypt/) (built from
+`main` on every push), or build it yourself:
 
 ```sh
 just dev       # run with dynamic linking for fast rebuilds
