@@ -16,14 +16,10 @@ pub const GUIDE_WIDTH: usize = 76;
 /// The most lines a guide page may have (onboarding FR-006).
 pub const GUIDE_LINES: usize = 18;
 
-/// A slot's name on screen: its count, 1 & 2 & 3 & 4 & (onboarding FR-007).
+/// A slot's name on screen: its count, one beat each, 1 to 8 (onboarding
+/// FR-007).
 pub fn count(slot: u8) -> String {
-    let beat = slot.div_ceil(2);
-    if slot % 2 == 1 {
-        beat.to_string()
-    } else {
-        format!("{beat}&")
-    }
+    slot.to_string()
 }
 
 /// Several slots' counts, separated by spaces.
@@ -106,16 +102,16 @@ pub fn pages() -> Vec<Page> {
             "THE IDEA",
             &[
                 format!(
-                    "Each turn is one measure of music: {SLOTS} slots, counted 1 & 2 & 3 & 4 &."
+                    "Each turn is two measures of music: {SLOTS} slots, one per beat, counted 1 to {SLOTS}."
                 ),
-                "First the enemies write their attacks on the measure. Then you COMPOSE: \
+                "First the enemies write their attacks on the staff. Then you COMPOSE: \
                  place cards from your hand in the free slots around them. Then you \
-                 PERFORM: the measure plays, and you play your notes in time with the music."
+                 PERFORM: the staff plays, and you play your notes in time with the music."
                     .into(),
                 "How well you play decides what your cards do. Defeat every enemy to \
                  clear the room. At 0 HP the run is over."
                     .into(),
-                "Below, a measure: a Kick Drum and its rest, a Skeleton's Strike, a Stick \
+                "Below, a staff: a Kick Drum and its rest, a Skeleton's Strike, a Stick \
                  Strike, a Guard Roll and its rest, and a Slime's SPLAT."
                     .into(),
             ],
@@ -141,10 +137,10 @@ pub fn pages() -> Vec<Page> {
                  starting there. Backspace on a placed card takes it back."
                     .into(),
                 "A card's notes can't land on an enemy note or on another card. Some \
-                 cards must start on a beat (1 2 3 4), others between the beats (the &s)."
+                 cards must start on an odd beat (1 3 5 7), others on an even beat (2 4 6 8)."
                     .into(),
                 "Attacks hit the enemy named on the staff. Up and Down change it.".into(),
-                "Space plays the measure so you can hear it first. Enter starts the \
+                "Space plays the staff so you can hear it first. Enter starts the \
                  performance. Nothing is timed while you compose."
                     .into(),
             ],
@@ -153,7 +149,7 @@ pub fn pages() -> Vec<Page> {
         page(
             "PERFORMING",
             &[
-                "After a count-in of four beats, a line sweeps across the measure. Press J \
+                "After a count-in of four beats, a line sweeps across the staff. Press J \
                  on each of your notes as the line crosses it. Each note's cell fills up \
                  during the beat before it."
                     .into(),
@@ -207,7 +203,7 @@ pub fn pages() -> Vec<Page> {
                      drops it to x1. Each tier above x1 adds 1 damage to every attack."
                 ),
                 format!(
-                    "If the measure is still clean when your last card resolves, that card \
+                    "If the turn is still clean when your last card resolves, that card \
                      is a FINISHER: +{FINISHER_BONUS} damage, or +{FINISHER_BONUS} block."
                 ),
                 "The gold for a cleared room is multiplied by your Groove.".into(),
@@ -229,7 +225,7 @@ pub fn pages() -> Vec<Page> {
                 ),
                 format!(
                     "Skeleton, {SKELETON_HP} HP. Strike: {SKELETON_DAMAGE} damage. A Kick \
-                     Drum on 1 staggers it, pushing its Strike a beat later."
+                     Drum on 1 staggers it, pushing its Strike two beats later."
                 ),
                 format!(
                     "Green Slime, {SLIME_HP} HP. It winds up for a turn, then SPLATs for \
@@ -263,8 +259,8 @@ mod tests {
     #[test]
     fn slots_are_named_by_their_count() {
         let names: Vec<String> = (1..=SLOTS).map(count).collect();
-        assert_eq!(names, ["1", "1&", "2", "2&", "3", "3&", "4", "4&"]);
-        assert_eq!(counts(&[5, 6, 8]), "3 3& 4&");
+        assert_eq!(names, ["1", "2", "3", "4", "5", "6", "7", "8"]);
+        assert_eq!(counts(&[5, 6, 8]), "5 6 8");
     }
 
     #[test]
@@ -324,10 +320,10 @@ mod tests {
             "The run is 3 rooms and then the boss. Your 30 HP",
             "Bat, 4 HP. Swoop: 2 damage",
             "Skeleton, 8 HP. Strike: 5 damage",
-            "SPLATs for 4 on 4.",
+            "SPLATs for 4 on 7.",
             "Echo Wisp, 7 HP. Echo: 3 damage",
-            "Bone Drummer, the boss, 40 HP. It calls on 1 to 2& (2 damage",
-            "back on 3 to 4&",
+            "Bone Drummer, the boss, 40 HP. It calls on 1 to 4 (2 damage",
+            "back on 5 to 8",
             "to deal it 8. If not, its drum solo deals you 6, or 9 once it is down to 20 HP.",
             "keyed 1 to 5",
         ] {

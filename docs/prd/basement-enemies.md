@@ -40,14 +40,14 @@ are judged and resolved as `combat` FR-012 describes.
 
 - **FR-001** **Bat**, 4 HP. Its plan alternates two turns: **Swoop** on slot 3,
   then Swoop on slot 6. A Swoop deals 2 damage and can be parried.
-  - The Bat is **airborne** throughout the measure, except on the two slots
+  - The Bat is **airborne** throughout the turn, except on the two slots
     right after its Swoop. An Attack card that resolves against it while it is
     airborne **misses**: it deals no damage and has no other effect on it.
     Snare Roll still hits it (`drummer-starter-deck` FR-003).
   - A counter from a Perfect parry always hits it.
 - **FR-002** **Skeleton**, 8 HP. Every turn it writes one **Strike** on a slot
   the room gives it. A Strike deals 5 damage and can be parried. A downbeat
-  Kick Drum staggers it, which can push its Strike out of the measure
+  Kick Drum staggers it, which can push its Strike off the staff
   (`drummer-starter-deck` FR-002).
 - **FR-003** **Green Slime**, 6 HP. Its plan alternates two turns: a
   **wind-up** with no notes, then **SPLAT** on slot 7. SPLAT deals 4 damage and
@@ -69,7 +69,7 @@ are judged and resolved as `combat` FR-012 describes.
     damage and can be parried.
   - The **answer slots** are the call's slots moved four slots later, on 5 to
     8: a call on 1 and 3 is answered on 5 and 7.
-  - At the end of the measure, the call is **answered** if every answer slot
+  - At the end of the performance, the call is **answered** if every answer slot
     held a player note that was played (Perfect or Good), and no other slot
     from 5 to 8 held a player note that was played. A missed note, or a note
     skipped because its card failed, does not answer. The answer slots never
@@ -89,7 +89,7 @@ are judged and resolved as `combat` FR-012 describes.
   | 2     | 1 2 4 · 1 2 3 4 · 2 3 4 · 1 3 4                       | 9         |
 
   The plan's step advances one per turn, as for every enemy; each phase
-  uses its own list at that step. It teaches listening to the measure and
+  uses its own list at that step. It teaches listening to the call and
   playing it back.
 - **FR-004** The damage an enemy deals and the damage it takes follow `combat`
   FR-015. An enemy at 0 HP is removed at once, with its remaining notes
@@ -109,13 +109,13 @@ are judged and resolved as `combat` FR-012 describes.
 
 - Every enemy rule has a test, including: an attack that misses an airborne
   Bat and one that lands in its two open slots; a counter on an airborne Bat;
-  a Skeleton Strike pushed out of the measure by a stagger; and a SPLAT that a
+  a Skeleton Strike pushed off the staff by a stagger; and a SPLAT that a
   parry cannot reduce but block can.
 - In playtests, players place a hit in the Bat's opening by their second room.
 
 ## Open Questions
 
 - Should the Skeleton's Strike move between turns, so its slot is not the same
-  every measure?
+  every turn?
 - The Slime's SPLAT is not a note the player answers. Does it still read as
   part of the music?

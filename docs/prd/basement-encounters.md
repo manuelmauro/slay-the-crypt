@@ -29,7 +29,7 @@ a specific playthrough can be written down and checked note for note.
 ## Approach
 
 Room 1 holds one of each enemy, and an ideal playthrough clears it in two
-turns without losing HP. Room 2 holds a Skeleton that strikes on beat 2
+turns without losing HP. Room 2 holds a Skeleton that strikes on beat 3
 and an Echo Wisp whose hit follows the player's first note, so the player
 chooses where one of the two hits lands. A downbeat Kick Drum pushes the
 Strike from slot 3 to slot 5, and a note already placed on slot 5 cancels it.
@@ -92,7 +92,7 @@ of `combat` FR-001 in the order listed.
   | 4    | Stick Strike             | Good    | Slot 4 is right after the Swoop, so the Bat is on the ground: 4 damage, it dies.                             |
   | 7    | Stick Strike             | Perfect | The last card, with every note clean: a finisher. 6 + 3 = 9 damage: the Skeleton dies.                        |
 
-  At the end of the measure every note was clean, so Groove rises to ×2. The
+  At the end of the performance every note was clean, so Groove rises to ×2. The
   player has 30 HP. All five cards go to the discard pile.
 
   **Turn 2.** The Slime writes SPLAT on slot 7. The player places Stick Strike
@@ -124,5 +124,5 @@ of `combat` FR-001 in the order listed.
 
 ## Open Questions
 
-- Room 2 has not been playtested. Two parries a measure may be too easy, or
+- Room 2 has not been playtested. Two parries a turn may be too easy, or
   too much, without the right draw.

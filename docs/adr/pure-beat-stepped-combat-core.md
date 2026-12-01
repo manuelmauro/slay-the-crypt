@@ -57,7 +57,7 @@ for the rules to be deterministic and cheap to run.
 
 ## Consequences
 
-- The order of a measure is explicit in the staff and can be read slot by slot
+- The order of a turn is explicit in the staff and can be read slot by slot
   against `combat` FR-011 to FR-014.
 - Rule tests need no Bevy `App`, run in microseconds, and work with
   `cargo mutants`.

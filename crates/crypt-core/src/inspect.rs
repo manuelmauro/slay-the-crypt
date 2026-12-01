@@ -149,7 +149,7 @@ mod tests {
         assert_eq!(
             describe(&c, 5),
             [
-                "CURSOR ON 3",
+                "CURSOR ON 5",
                 "Skeleton: Strike, 5 damage.",
                 "Press F on it to parry:",
                 "- Perfect: no damage, deal 2",
@@ -168,7 +168,7 @@ mod tests {
         assert_eq!(
             describe(&c, 7),
             [
-                "CURSOR ON 4",
+                "CURSOR ON 7",
                 "Green Slime: SPLAT, 4 damage.",
                 "It can't be parried: F does",
                 "nothing, and it always lands.",
@@ -185,7 +185,7 @@ mod tests {
         assert!(text.contains("Bat: Swoop, 2 damage."), "{text}");
         assert!(text.contains("- Good: take 1 (half)"), "{text}");
         assert!(
-            text.contains("Then the Bat lands: attacks hit it on 2& 3."),
+            text.contains("Then the Bat lands: attacks hit it on 4 5."),
             "{text}"
         );
     }
@@ -208,7 +208,7 @@ mod tests {
         let text = describe(&c, 1).join(" ");
         assert!(text.contains("Bone Drummer: Call, 2 damage."), "{text}");
         assert!(
-            text.contains("Part of its call: answer it on 3 4."),
+            text.contains("Part of its call: answer it on 5 7."),
             "{text}"
         );
     }
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(
             describe(&c, 4),
             [
-                "CURSOR ON 2&",
+                "CURSOR ON 4",
                 "The Bat's opening: it is on",
                 "the ground here, so an attack",
                 "whose last note is here hits",
@@ -269,7 +269,7 @@ mod tests {
         assert_eq!(
             describe(&c, 8),
             [
-                "CURSOR ON 4&",
+                "CURSOR ON 8",
                 "Empty. Press 1-5 to place a",
                 "card starting here."
             ]
@@ -278,7 +278,7 @@ mod tests {
         let text = describe(&c, 5).join(" ");
         assert!(
             text.contains(
-                "Answer slot. Play a note on each of 3 4, and none elsewhere on 3 to 4&, \
+                "Answer slot. Play a note on each of 5 7, and none elsewhere on 5 to 8, \
                  to deal the Bone Drummer 8. If not, its solo deals you 6."
             ),
             "{text}"
@@ -313,11 +313,11 @@ mod tests {
 
     #[test]
     fn a_move_line_says_how_to_answer_it() {
-        assert_eq!(move_line(Move::Strike, &[5]), ["Strike 5 on 3, parry F"]);
-        assert_eq!(move_line(Move::Splat, &[7]), ["SPLAT 4 on 4, block it"]);
+        assert_eq!(move_line(Move::Strike, &[5]), ["Strike 5 on 5, parry F"]);
+        assert_eq!(move_line(Move::Splat, &[7]), ["SPLAT 4 on 7, block it"]);
         assert_eq!(
             move_line(Move::Call, &[1, 2, 4]),
-            ["Call 2 on 1 1& 2&", "  parry F"]
+            ["Call 2 on 1 2 4", "  parry F"]
         );
         for m in [
             Move::Swoop,

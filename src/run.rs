@@ -8,7 +8,9 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use crypt_core::card::{Card, starter_deck};
 use crypt_core::combat::{Combat, Grade, Judgement, NoteKey, Outcome, PlaceError, SLOTS, Side};
-use crypt_core::content::{BEATS_PER_MEASURE, PLAYER_MAX_HP, Room, run_rooms};
+use crypt_core::content::{
+    BEATS_PER_MEASURE, BEATS_PER_SLOT, PLAYER_MAX_HP, Room, STAFF_BEATS, run_rooms,
+};
 use crypt_core::encounter::{Encounter, Step};
 use crypt_core::reward::{offer, offer_seed};
 use crypt_core::rng::SplitMix64;
@@ -103,14 +105,14 @@ impl Audition {
         }
     }
 
-    /// Song time of `slot`: one eighth note per slot (beat-and-timing FR-002).
+    /// Song time of `slot`: one quarter note per slot (beat-and-timing FR-002).
     pub fn slot_time(&self, slot: u8, beat: f64) -> f64 {
-        self.first + f64::from(slot - 1) * beat / 2.0
+        self.first + f64::from(u32::from(slot - 1) * BEATS_PER_SLOT) * beat
     }
 
     /// Song time at which the measure ends.
     pub fn end(&self, beat: f64) -> f64 {
-        self.first + f64::from(BEATS_PER_MEASURE) * beat
+        self.first + f64::from(STAFF_BEATS) * beat
     }
 
     /// The slots whose time has come by `now`, each once.
@@ -329,10 +331,10 @@ pub fn refusal(error: PlaceError, card: Option<Card>) -> String {
         PlaceError::OffStaff => "Too long to fit there".into(),
         PlaceError::Overlaps => "Overlaps a placed card".into(),
         PlaceError::OnEnemyNote => "A note would land on an enemy note".into(),
-        PlaceError::NotOnABeat => format!("{name} must start on a beat"),
-        PlaceError::NotOffBeat => format!("{name} goes between the beats"),
+        PlaceError::NotOnABeat => format!("{name} must start on an odd beat"),
+        PlaceError::NotOffBeat => format!("{name} goes on an even beat"),
         PlaceError::NotBeforeEnemyNote => format!("{name} goes right before an enemy note"),
-        PlaceError::NotOnTheBackbeat => format!("{name} goes on beat 2 or 4"),
+        PlaceError::NotOnTheBackbeat => format!("{name} goes on beat 3 or 7"),
     }
 }
 
@@ -946,15 +948,15 @@ mod tests {
         use crypt_core::card::Card::*;
         assert_eq!(
             refusal(PlaceError::NotOnABeat, Some(Upstroke)),
-            "Upstroke must start on a beat"
+            "Upstroke must start on an odd beat"
         );
         assert_eq!(
             refusal(PlaceError::NotOffBeat, Some(Push)),
-            "Push goes between the beats"
+            "Push goes on an even beat"
         );
         assert_eq!(
             refusal(PlaceError::NotOnTheBackbeat, Some(Backbeat)),
-            "Backbeat goes on beat 2 or 4"
+            "Backbeat goes on beat 3 or 7"
         );
     }
 

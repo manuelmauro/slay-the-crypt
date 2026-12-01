@@ -3,7 +3,7 @@
 //! once (beat-and-timing FR-002..FR-009, combat FR-003, FR-010).
 
 use crate::combat::{Combat, CombatEvent, Judgement, NoteKey, NoteState, Phase};
-use crate::content::BEATS_PER_MEASURE;
+use crate::content::{BEATS_PER_MEASURE, BEATS_PER_SLOT, STAFF_BEATS};
 use crate::timing::{self, EPSILON, WINDOW};
 
 /// Something that happened while updating the room.
@@ -73,12 +73,12 @@ impl Encounter {
 
     /// Song time of `slot` in the performed measure (beat-and-timing FR-002).
     pub fn slot_time(&self, slot: u8) -> f64 {
-        (self.measure as f64 + f64::from(slot - 1) / 2.0) * self.beat_seconds
+        (self.measure + i64::from(slot - 1) * i64::from(BEATS_PER_SLOT)) as f64 * self.beat_seconds
     }
 
     /// Song time at which the performed measure ends.
     pub fn measure_end(&self) -> f64 {
-        (self.measure + i64::from(BEATS_PER_MEASURE)) as f64 * self.beat_seconds
+        (self.measure + i64::from(STAFF_BEATS)) as f64 * self.beat_seconds
     }
 
     /// Whether `now` is in a count-in: presses are ignored until the first
@@ -262,8 +262,8 @@ mod tests {
     fn the_count_in_starts_on_the_next_downbeat() {
         let e = striking();
         assert_eq!(e.slot_time(1), 4.0 * BEAT);
-        assert_eq!(e.slot_time(2), 4.5 * BEAT);
-        assert_eq!(e.measure_end(), 8.0 * BEAT);
+        assert_eq!(e.slot_time(2), 5.0 * BEAT);
+        assert_eq!(e.measure_end(), 12.0 * BEAT);
         assert_eq!(e.count_in_number(0.0), Some(4));
         assert_eq!(e.count_in_number(3.0 * BEAT + 0.01), Some(1));
         assert_eq!(e.count_in_number(4.0 * BEAT), None);

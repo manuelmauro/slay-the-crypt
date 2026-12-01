@@ -9,7 +9,7 @@ use crate::enemy::{Enemy, EnemyId, EnemyKind, Move};
 use crate::groove::Groove;
 use crate::rng::SplitMix64;
 
-/// Slots on the staff: one measure of eighth notes (combat FR-004).
+/// Slots on the staff: two measures of quarter notes (combat FR-004).
 pub const SLOTS: u8 = 8;
 /// Cards in a full hand (combat FR-005).
 pub const HAND_SIZE: usize = 5;
