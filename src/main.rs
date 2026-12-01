@@ -7,6 +7,7 @@ mod conductor;
 mod display;
 mod guide_screen;
 mod hud;
+mod input;
 mod logging;
 mod menus;
 mod run;

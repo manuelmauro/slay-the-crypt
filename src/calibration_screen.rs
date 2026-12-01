@@ -6,6 +6,7 @@ use crypt_core::content::BEATS_PER_MEASURE;
 
 use crate::audio::click_seconds;
 use crate::conductor::{Conductor, Settings};
+use crate::input::Buttons;
 use crate::run::AppState;
 use crate::ui::{self, palette};
 
@@ -66,7 +67,11 @@ fn enter(mut commands: Commands, mut conductor: ResMut<Conductor>, settings: Res
                 Marker,
             ));
             s.spawn((ui::text("", 20.0, palette::SUBTLE), Detail));
-            s.spawn(ui::text("Esc returns to the title", 14.0, palette::SUBTLE));
+            s.spawn(ui::text(
+                "Esc (B) returns to the title",
+                14.0,
+                palette::SUBTLE,
+            ));
         });
 }
 
@@ -78,7 +83,7 @@ fn next_measure(now: f64, beat_seconds: f64) -> i64 {
 }
 
 fn calibrate(
-    keys: Res<ButtonInput<KeyCode>>,
+    keys: Buttons,
     conductor: Res<Conductor>,
     mut settings: ResMut<Settings>,
     mut cal: ResMut<Calibration>,
@@ -103,7 +108,9 @@ fn calibrate(
             if keys.just_pressed(KeyCode::KeyR) {
                 let beat = settings.beat_seconds();
                 cal.phase = Phase::Input(Attempt::new(beat, next_measure(now, beat)));
-            } else if keys.just_pressed(KeyCode::Enter)
+            // Start, not A: A taps the clicks, and one tap too many must
+            // not accept the offset.
+            } else if keys.just_pressed_or(KeyCode::Enter, &[GamepadButton::Start])
                 && let Some(offset) = *proposal
             {
                 settings.input_offset = offset;
@@ -141,25 +148,25 @@ fn draw(
         Phase::Input(attempt) => match attempt.count_in_number(now) {
             Some(n) => (
                 format!("Get ready... {n}"),
-                "Press Space on each click after the count-in.".to_string(),
+                "Press Space (A) on each click after the count-in.".to_string(),
             ),
             None => (
-                "Press Space on every click".to_string(),
+                "Press Space (A) on every click".to_string(),
                 format!("{} / {} presses", attempt.presses(), PRESSES),
             ),
         },
         Phase::Proposal(Some(offset)) => (
             format!("Your input offset: {}", ms(*offset)),
-            "Enter to accept, R to try again".to_string(),
+            "Enter (Start) to accept, R (X) to try again".to_string(),
         ),
         Phase::Proposal(None) => (
             "Not enough presses landed near the clicks".to_string(),
-            "R to try again".to_string(),
+            "R (X) to try again".to_string(),
         ),
         Phase::Visual => (
             format!("Visual offset: {}", ms(settings.visual_offset)),
             format!(
-                "Left/Right until the square flashes with the click. Enter to finish.\nInput offset: {}",
+                "Left/Right until the square flashes with the click. Enter (A) to finish.\nInput offset: {}",
                 ms(settings.input_offset)
             ),
         ),

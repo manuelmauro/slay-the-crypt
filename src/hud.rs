@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 
 use bevy::prelude::*;
-use crypt_core::card::{Card, CardKind, Style};
+use crypt_core::card::{Card, CardColor, Style};
 use crypt_core::combat::{
     Combat, CombatEvent, Grade, HAND_SIZE, Note, NoteState, Outcome, Owner, Phase, SLOTS,
 };
@@ -17,6 +17,7 @@ use crypt_core::inspect::{describe, move_line};
 
 use crate::art::{Art, Icon};
 use crate::conductor::{Conductor, Settings};
+use crate::input::{color_label, parry_label};
 use crate::run::{AppState, RoomCleared, RoomStep, RunState};
 use crate::ui::{self, palette};
 
@@ -35,6 +36,7 @@ impl Plugin for HudPlugin {
                     draw_hand,
                     draw_top_bar,
                     draw_side,
+                    draw_legend,
                     draw_overlay,
                     draw_reward,
                 )
@@ -47,6 +49,8 @@ impl Plugin for HudPlugin {
 
 const ENEMY_WIDTH: f32 = 206.0;
 const CELL_WIDTH: f32 = 74.0;
+/// The key label's font size.
+const KEY_SIZE: f32 = 15.0;
 const FLASH_SECONDS: f64 = 0.18;
 const LOG_LINES: usize = 14;
 /// Log lines shown while composing, under the inspector.
@@ -103,6 +107,14 @@ struct PlayerText;
 
 #[derive(Component)]
 struct HandSlot(usize);
+/// A line of the controls legend: composing's, or performing's.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum Legend {
+    Compose(usize),
+    Perform(usize),
+}
+/// Lines in each part of the legend.
+const LEGEND_LINES: usize = 6;
 #[derive(Component)]
 struct SlotIcon(usize);
 #[derive(Component)]
@@ -177,6 +189,8 @@ enum Line {
 struct RewardLine(usize, Line);
 #[derive(Component)]
 struct RewardFooter;
+#[derive(Component)]
+struct RewardCard(usize);
 
 fn reward_screen(root: &mut ChildSpawnerCommands, art: &Art) {
     root.spawn((
@@ -230,6 +244,8 @@ fn reward_card(row: &mut ChildSpawnerCommands, i: usize, art: &Art) {
         },
         BackgroundColor(palette::CARD),
         BorderColor::all(palette::GOLD.with_alpha(0.6)),
+        Outline::new(Val::Px(3.0), Val::Px(3.0), Color::NONE),
+        RewardCard(i),
     ))
     .with_children(|card| {
         card.spawn((
@@ -284,17 +300,29 @@ fn style_color(style: Option<Style>) -> Color {
 }
 
 /// What an offered card shows: its name and pattern, its text, and its
-/// style (card-rewards FR-005).
-fn reward_view(card: Card) -> (String, String, String) {
+/// style (card-rewards FR-005), and whether it brings a new key into the
+/// deck.
+fn reward_view(card: Card, deck: &[Card], pad: bool) -> (String, String, String) {
+    let style = card.style().map_or("", Style::name).to_uppercase();
+    let color = card.color();
+    let style = if deck.iter().any(|c| c.color() == color) {
+        style
+    } else {
+        format!("{style}  -  NEW KEY {}", color_label(color, pad))
+    };
     (
         format!("{}  {}", card.name(), card.pattern_text()),
         card.text().to_string(),
-        card.style().map_or("", Style::name).to_uppercase(),
+        style,
     )
 }
 
-fn reward_footer(deck: usize) -> String {
-    format!("Deck: {deck} cards      1-3: take a card      Backspace: skip")
+fn reward_footer(deck: usize, pad: bool) -> String {
+    if pad {
+        format!("Deck: {deck} cards      D-pad: choose      A: take it      B: skip")
+    } else {
+        format!("Deck: {deck} cards      1-3 or Enter: take a card      Backspace: skip")
+    }
 }
 
 fn draw_reward(
@@ -303,6 +331,7 @@ fn draw_reward(
     mut screen: Query<&mut Visibility, With<RewardScreen>>,
     mut icons: Query<(&RewardIcon, &mut ImageNode)>,
     mut lines: Query<(&RewardLine, &mut Text, &mut TextColor), Without<RewardFooter>>,
+    mut frames: Query<(&RewardCard, &mut BorderColor, &mut Outline)>,
     mut footer: Query<&mut Text, (With<RewardFooter>, Without<RewardLine>)>,
 ) {
     let Ok(mut visibility) = screen.single_mut() else {
@@ -316,8 +345,15 @@ fn draw_reward(
     for (icon, mut image) in &mut icons {
         image.image = art.icon(Icon::for_card(cards[icon.0]));
     }
+    for (frame, mut border, mut outline) in &mut frames {
+        border.set_if_neq(BorderColor::all(palette::key(cards[frame.0].color())));
+        let ring = ring(run.reward_cursor == frame.0);
+        if outline.color != ring {
+            outline.color = ring;
+        }
+    }
     for (&RewardLine(i, line), mut text, mut color) in &mut lines {
-        let (title, body, style) = reward_view(cards[i]);
+        let (title, body, style) = reward_view(cards[i], &run.deck, run.pad);
         let (value, tint) = match line {
             Line::Title => (title, palette::TEXT),
             Line::Text => (body, palette::SUBTLE),
@@ -327,7 +363,7 @@ fn draw_reward(
         color.0 = tint;
     }
     if let Ok(mut text) = footer.single_mut() {
-        set_text(&mut text, reward_footer(run.deck.len()));
+        set_text(&mut text, reward_footer(run.deck.len(), run.pad));
     }
 }
 
@@ -385,23 +421,12 @@ fn left_panel(parent: &mut ChildSpawnerCommands) {
         ))
         .with_children(|p| {
             p.spawn(ui::text("COMPOSE", 17.0, palette::GOLD));
-            for line in [
-                "1-5    place card at cursor",
-                "<- ->  move the cursor",
-                "Up/Dn  change its target",
-                "Bksp   take it back",
-                "Space  hear the staff",
-                "Enter  play the staff",
-            ] {
-                p.spawn(ui::text(line, 13.0, palette::TEXT));
+            for i in 0..LEGEND_LINES {
+                p.spawn((ui::text("", 13.0, palette::TEXT), Legend::Compose(i)));
             }
             p.spawn(ui::text("PERFORM", 17.0, palette::GOLD));
-            for line in [
-                "J      your notes",
-                "F      parry enemy notes",
-                "Esc    pause",
-            ] {
-                p.spawn(ui::text(line, 13.0, palette::TEXT));
+            for i in 0..LEGEND_LINES {
+                p.spawn((ui::text("", 13.0, palette::TEXT), Legend::Perform(i)));
             }
             p.spawn(ui::text("RULES", 17.0, palette::GOLD));
             for line in [
@@ -411,12 +436,103 @@ fn left_panel(parent: &mut ChildSpawnerCommands) {
                 "The last card: +3 finisher.",
                 "Perfect parry: no damage,",
                 "counter 2. Good: half.",
-                "Clean measure: Groove +1,",
+                "Clean turn: Groove +1,",
                 "+1 attack damage per tier.",
             ] {
                 p.spawn(ui::text(line, 13.0, palette::TEXT));
             }
         });
+}
+
+/// The composing controls, for the keyboard or a gamepad.
+fn compose_legend(pad: bool) -> [&'static str; LEGEND_LINES] {
+    if pad {
+        [
+            "LB/RB  pick a card",
+            "A      place it at cursor",
+            "D-pad  cursor, Up/Dn target",
+            "B      take it back",
+            "X      hear the staff",
+            "Y      play the staff",
+        ]
+    } else {
+        [
+            "1-5    place card at cursor",
+            "<- ->  move the cursor",
+            "Up/Dn  change its target",
+            "Bksp   take it back",
+            "Space  hear the staff",
+            "Enter  play the staff",
+        ]
+    }
+}
+
+/// The performing controls: a line per colour, then parry and pause. A
+/// colour the deck has no card of yet is `None`, shown dimmed.
+fn perform_legend(pad: bool) -> [(String, Option<CardColor>); LEGEND_LINES] {
+    let color = |c: CardColor| {
+        let who = match c {
+            CardColor::Red | CardColor::Blue => "starter",
+            CardColor::Yellow | CardColor::Green => "reward",
+        };
+        let kind = match c {
+            CardColor::Red | CardColor::Yellow => "attacks",
+            CardColor::Blue | CardColor::Green => "skills",
+        };
+        (
+            format!("{:<6} {} {who} {kind}", color_label(c, pad), c.name()),
+            Some(c),
+        )
+    };
+    let (parry, pause) = if pad {
+        ("LB/RB", "Start")
+    } else {
+        ("Space", "Esc")
+    };
+    [
+        color(CardColor::Red),
+        color(CardColor::Blue),
+        color(CardColor::Yellow),
+        color(CardColor::Green),
+        (format!("{parry:<6} parry enemy notes"), None),
+        (format!("{pause:<6} pause"), None),
+    ]
+}
+
+/// A performing legend line's colour: its key's colour, dimmed while the
+/// deck has no card of it.
+fn legend_tint(deck: &[Card], color: Option<CardColor>) -> Color {
+    match color {
+        Some(c) if deck.iter().any(|card| card.color() == c) => palette::key(c),
+        Some(c) => palette::key(c).with_alpha(0.35),
+        None => palette::TEXT,
+    }
+}
+
+/// Whether hand place `place` is outlined: the gamepad's selection, while
+/// composing with a gamepad.
+fn hand_selected(run: &RunState, place: usize) -> bool {
+    run.pad && is_composing(run.combat()) && run.hand_cursor == place
+}
+
+/// The outline of a selected card, and of any other.
+fn ring(selected: bool) -> Color {
+    if selected { palette::TEXT } else { Color::NONE }
+}
+
+fn draw_legend(run: Res<RunState>, mut lines: Query<(&Legend, &mut Text, &mut TextColor)>) {
+    let perform = perform_legend(run.pad);
+    for (legend, mut text, mut color) in &mut lines {
+        let (value, tint) = match *legend {
+            Legend::Compose(i) => (compose_legend(run.pad)[i].to_string(), palette::TEXT),
+            Legend::Perform(i) => {
+                let (line, c) = perform[i].clone();
+                (line, legend_tint(&run.deck, c))
+            }
+        };
+        set_text(&mut text, value);
+        color.set_if_neq(TextColor(tint));
+    }
 }
 
 /// The enemy row, the staff with the count-in over both, and the player.
@@ -544,10 +660,10 @@ fn staff(parent: &mut ChildSpawnerCommands, art: &Art) {
                         Node {
                             position_type: PositionType::Absolute,
                             top: Val::Px(2.0),
-                            right: Val::Px(5.0),
+                            right: Val::Px(3.0),
                             ..default()
                         },
-                        ui::text("", 18.0, palette::GOLD),
+                        ui::text("", KEY_SIZE, palette::GOLD),
                         CellKey(slot),
                     ));
                     // onboarding FR-007: each cell is labelled with its count.
@@ -658,6 +774,7 @@ fn hand(root: &mut ChildSpawnerCommands, art: &Art) {
                 },
                 BackgroundColor(palette::CARD),
                 BorderColor::all(palette::DIM),
+                Outline::new(Val::Px(3.0), Val::Px(3.0), Color::NONE),
                 HandSlot(i),
             ))
             .with_children(|card| {
@@ -924,10 +1041,10 @@ pub fn spawn_example(parent: &mut ChildSpawnerCommands, header: &str, view: Cell
                     Node {
                         position_type: PositionType::Absolute,
                         top: Val::Px(2.0),
-                        right: Val::Px(5.0),
+                        right: Val::Px(3.0),
                         ..default()
                     },
-                    ui::text(key, 18.0, color),
+                    ui::text(key, KEY_SIZE, color),
                 ));
             }
             c.spawn(ui::text(header, 14.0, palette::SUBTLE));
@@ -963,16 +1080,15 @@ impl CellView {
         }
     }
 
-    /// A card's note or rest; `label` is shown on its first slot.
-    fn card(card: Card, is_note: bool, label: Option<String>) -> Self {
+    /// A card's note or rest; `label` is shown on its first slot. A note
+    /// shows the key or button of its card's colour.
+    fn card(card: Card, is_note: bool, label: Option<String>, pad: bool) -> Self {
         let mut view = CellView::empty();
-        view.background = match card.kind() {
-            CardKind::Attack => palette::ATTACK,
-            CardKind::Skill => palette::SKILL,
-        };
+        let color = card.color();
+        view.background = palette::cell(color);
         if is_note {
             view.icon = Some(Icon::for_card(card));
-            view.key = Some(("J", palette::GOLD));
+            view.key = Some((color_label(color, pad), palette::key(color)));
         }
         if let Some(label) = label {
             view.text = label;
@@ -985,7 +1101,7 @@ impl CellView {
 
     /// An enemy's note: its owner over its move and damage (combat FR-021,
     /// onboarding FR-008).
-    fn enemy(kind: EnemyKind, m: Move) -> Self {
+    fn enemy(kind: EnemyKind, m: Move, pad: bool) -> Self {
         CellView {
             background: if m.parryable() {
                 palette::WARNING
@@ -995,7 +1111,7 @@ impl CellView {
             icon: Some(Icon::for_move(m)),
             text: format!("{}\n{} {}", kind.short_name(), m.name(), m.damage()),
             text_color: palette::TEXT,
-            key: m.parryable().then_some(("F", palette::PARRY)),
+            key: m.parryable().then_some((parry_label(pad), palette::PARRY)),
         }
     }
 }
@@ -1008,14 +1124,15 @@ fn short_card_name(card: Card) -> String {
 /// A guide example drawn as the staff draws it (onboarding FR-005).
 pub fn example_view(example: Example) -> CellView {
     match example {
-        Example::Note(card) => CellView::card(card, true, Some(short_card_name(card))),
-        Example::Rest(card) => CellView::card(card, false, None),
-        Example::Enemy(kind, m) => CellView::enemy(kind, m),
+        Example::Note(card) => CellView::card(card, true, Some(short_card_name(card)), false),
+        Example::Rest(card) => CellView::card(card, false, None, false),
+        Example::Enemy(kind, m) => CellView::enemy(kind, m, false),
         Example::Empty => CellView::empty(),
     }
 }
 
-fn cell_view(combat: &Combat, slot: u8) -> CellView {
+/// What staff cell `slot` shows, naming gamepad buttons if `pad`.
+fn cell_view(combat: &Combat, slot: u8, pad: bool) -> CellView {
     let note = combat
         .notes()
         .iter()
@@ -1029,7 +1146,7 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
             Some(e) => format!("> {}", e.kind.name()),
             None => short_card_name(p.card),
         });
-        view = CellView::card(p.card, p.note_slots().any(|s| s == slot), label);
+        view = CellView::card(p.card, p.note_slots().any(|s| s == slot), label, pad);
         // A failed card, or one left unplayed when the room ended (demo FR-005).
         if p.failed || (combat.outcome().is_some() && !p.resolved) {
             view.background = palette::CARD_DIM;
@@ -1054,7 +1171,7 @@ fn cell_view(combat: &Combat, slot: u8) -> CellView {
         && let Owner::Enemy(id, m) = n.owner
         && let Some(e) = combat.enemy(id)
     {
-        view = CellView::enemy(e.kind, m);
+        view = CellView::enemy(e.kind, m, pad);
         if n.state == NoteState::Landed {
             view.text = format!("{}\nlanded", e.kind.short_name());
         }
@@ -1115,7 +1232,9 @@ fn draw_staff(
     let sweeping = performing || run.ending.is_some() || run.audition.is_some();
     let visual = settings.visual_time(&conductor);
     for (cell, mut bg, mut border) in &mut cells {
-        bg.set_if_neq(BackgroundColor(cell_view(combat, cell.0).background));
+        bg.set_if_neq(BackgroundColor(
+            cell_view(combat, cell.0, run.pad).background,
+        ));
         border.set_if_neq(BorderColor::all(if composing && run.cursor == cell.0 {
             palette::GOLD
         } else {
@@ -1127,12 +1246,14 @@ fn draw_staff(
         let note = combat
             .notes()
             .iter()
-            .find(|n| n.slot == fill.0 && n.is_pending() && n.key().is_some());
+            .find(|n| n.slot == fill.0 && n.is_pending() && combat.key_of(n).is_some());
         let (level, color) = match note {
             Some(n) if performing => (
                 approach(run.encounter.slot_time(n.slot), run.beat_seconds, visual),
                 match n.owner {
-                    Owner::Player(_) => palette::GOLD.with_alpha(0.45),
+                    Owner::Player(p) => {
+                        palette::key(combat.placements()[p].card.color()).with_alpha(0.45)
+                    }
                     Owner::Enemy(..) => palette::PARRY.with_alpha(0.45),
                 },
             ),
@@ -1171,7 +1292,7 @@ fn draw_staff(
         }
     }
     for (icon, mut image, mut vis) in &mut icons {
-        match cell_view(combat, icon.0).icon {
+        match cell_view(combat, icon.0, run.pad).icon {
             Some(i) => {
                 let handle = art.icon(i);
                 if image.image != handle {
@@ -1185,12 +1306,14 @@ fn draw_staff(
         }
     }
     for (t, mut text, mut color) in &mut texts.p0() {
-        let view = cell_view(combat, t.0);
+        let view = cell_view(combat, t.0, run.pad);
         set_text(&mut text, view.text);
         color.set_if_neq(TextColor(view.text_color));
     }
     for (k, mut text, mut color) in &mut texts.p1() {
-        let (key, c) = cell_view(combat, k.0).key.unwrap_or(("", palette::TEXT));
+        let (key, c) = cell_view(combat, k.0, run.pad)
+            .key
+            .unwrap_or(("", palette::TEXT));
         set_text(&mut text, key);
         color.set_if_neq(TextColor(c));
     }
@@ -1279,19 +1402,34 @@ fn place_view(combat: &Combat, place: usize, cursor: u8) -> PlaceView {
 fn draw_hand(
     run: Res<RunState>,
     art: Res<Art>,
-    mut slots: Query<(&HandSlot, &mut BackgroundColor)>,
+    mut slots: Query<(
+        &HandSlot,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &mut Outline,
+    )>,
     mut icons: Query<(&SlotIcon, &mut ImageNode, &mut Visibility)>,
     mut names: Query<(&SlotName, &mut Text, &mut TextColor), Without<SlotText>>,
     mut texts: Query<(&SlotText, &mut Text, &mut TextColor), Without<SlotName>>,
 ) {
     let combat = run.combat();
     let view = |place: usize| place_view(combat, place, run.cursor);
-    for (slot, mut bg) in &mut slots {
-        bg.0 = if view(slot.0).lit {
+    for (slot, mut bg, mut border, mut outline) in &mut slots {
+        let v = view(slot.0);
+        bg.0 = if v.lit {
             palette::CARD
         } else {
             palette::CARD_DIM
         };
+        // Each card's border is its colour: the key that will play it.
+        let edge = v
+            .card
+            .map_or(palette::DIM, |c| fade(palette::key(c.color()), v.lit));
+        border.set_if_neq(BorderColor::all(edge));
+        let ring = ring(hand_selected(&run, slot.0));
+        if outline.color != ring {
+            outline.color = ring;
+        }
     }
     for (slot, mut image, mut vis) in &mut icons {
         let v = view(slot.0);
@@ -1343,7 +1481,12 @@ fn draw_top_bar(
             }
             TopText::Groove => format!("Groove x{}", combat.groove().tier()),
             TopText::Gold => format!("Gold {}", run.gold),
-            TopText::Room => format!("{} - Turn {}", run.current_room().name, combat.turn()),
+            TopText::Room => format!(
+                "{} - Turn {} - {} BPM",
+                run.current_room().name,
+                combat.turn(),
+                run.tempo
+            ),
         };
         set_text(&mut text, value);
     }
@@ -1388,17 +1531,26 @@ fn draw_side(
         set_text(&mut text, inspector_text(&run));
     }
     let mut lines = if combat.phase() == Phase::Composing {
+        let (perform, listen) = if run.pad {
+            ("Y", "X")
+        } else {
+            ("Enter", "Space")
+        };
         vec![
             "COMPOSE".to_string(),
-            "Place cards, then Enter.".to_string(),
+            format!("Place cards, then {perform}."),
             if run.audition.is_some() {
-                "Listening... (Space stops)".to_string()
+                format!("Listening... ({listen} stops)")
             } else {
-                "Space: hear it first.".to_string()
+                format!("{listen}: hear it first.")
             },
         ]
     } else {
-        vec!["PERFORM".to_string(), "J: your notes  F: parry".to_string()]
+        vec![
+            "PERFORM".to_string(),
+            "Hit each note in its colour.".to_string(),
+            format!("Parry: {}", if run.pad { "LB/RB" } else { "Space" }),
+        ]
     };
     if let Some(notice) = &run.notice {
         lines.push(format!("! {notice}"));
@@ -1480,7 +1632,10 @@ fn draw_overlay(
     }
     if let Ok(mut text) = banner.single_mut() {
         let value = if run.paused {
-            "PAUSED - Esc to resume".to_string()
+            format!(
+                "PAUSED - {} to resume",
+                if run.pad { "Start" } else { "Esc" }
+            )
         } else if let Some(ending) = run.ending {
             ending_banner(ending.outcome)
         } else if counting {
@@ -1513,16 +1668,16 @@ mod tests {
     #[test]
     fn cells_show_enemy_notes_cards_rests_and_the_bat_opening() {
         let mut c = combat();
-        assert_eq!(cell_view(&c, 3).text, "Bat\nSwoop 2");
-        assert_eq!(cell_view(&c, 3).icon, Some(Icon::Swoop));
-        assert_eq!(cell_view(&c, 4).text, "opening");
-        assert_eq!(cell_view(&c, 1).icon, None);
+        assert_eq!(cell_view(&c, 3, false).text, "Bat\nSwoop 2");
+        assert_eq!(cell_view(&c, 3, false).icon, Some(Icon::Swoop));
+        assert_eq!(cell_view(&c, 4, false).text, "opening");
+        assert_eq!(cell_view(&c, 1, false).icon, None);
         c.place(1, 6).unwrap(); // Guard Roll: note on 6, rest on 7
-        assert_eq!(cell_view(&c, 6).icon, Some(Icon::Guard));
-        assert_eq!(cell_view(&c, 6).text, "Guard");
-        assert_eq!(cell_view(&c, 7).text, "rest");
+        assert_eq!(cell_view(&c, 6, false).icon, Some(Icon::Guard));
+        assert_eq!(cell_view(&c, 6, false).text, "Guard");
+        assert_eq!(cell_view(&c, 7, false).text, "rest");
         c.place(0, 1).unwrap(); // Stick Strike, aimed at the Bat
-        assert_eq!(cell_view(&c, 1).text, "> Bat");
+        assert_eq!(cell_view(&c, 1, false).text, "> Bat");
     }
 
     #[test]
@@ -1532,8 +1687,12 @@ mod tests {
         c.perform();
         let i = c.notes().iter().position(|n| n.slot == 1).unwrap();
         c.judge(i, crypt_core::combat::Judgement::Miss);
-        assert_eq!(cell_view(&c, 1).text, "MISS");
-        assert_eq!(cell_view(&c, 1).background, palette::CARD_DIM, "failed");
+        assert_eq!(cell_view(&c, 1, false).text, "MISS");
+        assert_eq!(
+            cell_view(&c, 1, false).background,
+            palette::CARD_DIM,
+            "failed"
+        );
     }
 
     #[test]
@@ -1577,25 +1736,40 @@ mod tests {
     fn notes_show_the_key_that_plays_them() {
         let mut c = combat();
         assert_eq!(
-            cell_view(&c, 3).key,
-            Some(("F", palette::PARRY)),
+            cell_view(&c, 3, false).key,
+            Some(("Sp", palette::PARRY)),
             "the Swoop"
         );
         c.place(0, 1).unwrap();
-        assert_eq!(cell_view(&c, 1).key, Some(("J", palette::GOLD)));
+        let red = palette::key(CardColor::Red);
+        assert_eq!(cell_view(&c, 1, false).key, Some(("J", red)));
+        assert_eq!(cell_view(&c, 1, true).key, Some(("B", red)), "on a gamepad");
         c.place(1, 6).unwrap();
-        assert_eq!(cell_view(&c, 7).key, None, "a rest");
+        assert_eq!(
+            cell_view(&c, 6, false).key,
+            Some(("F", palette::key(CardColor::Blue))),
+            "a Guard Roll"
+        );
+        assert_eq!(cell_view(&c, 7, false).key, None, "a rest");
     }
 
     #[test]
     fn an_offered_card_shows_its_pattern_text_and_style() {
-        let (title, line, style) = reward_view(Upstroke);
+        let deck = crypt_core::card::starter_deck();
+        let (title, line, style) = reward_view(Upstroke, &deck, false);
         assert_eq!(title, "Upstroke  .x.x");
         assert_eq!(line, "Starts on an odd beat. 9 dmg");
-        assert_eq!(style, "SYNCOPATION");
+        assert_eq!(style, "SYNCOPATION  -  NEW KEY K", "the first yellow card");
         assert_eq!(
-            reward_footer(11),
-            "Deck: 11 cards      1-3: take a card      Backspace: skip"
+            reward_view(Upstroke, &deck, true).2,
+            "SYNCOPATION  -  NEW KEY Y"
+        );
+        let mut deck = deck;
+        deck.push(Push);
+        assert_eq!(reward_view(Upstroke, &deck, false).2, "SYNCOPATION");
+        assert_eq!(
+            reward_footer(11, false),
+            "Deck: 11 cards      1-3 or Enter: take a card      Backspace: skip"
         );
         assert_ne!(
             style_color(Some(Style::Groove)),
@@ -1617,12 +1791,9 @@ mod tests {
         let c = combat();
         assert_eq!(
             enemy_lines(&c, 0),
-            "Bat  HP 4/4\nSwoop 2 on 3, parry F\nAirborne; open on 4 5"
+            "Bat  HP 4/4\nSwoop 2 on 3, parry\nAirborne; open on 4 5"
         );
-        assert_eq!(
-            enemy_lines(&c, 1),
-            "Skeleton  HP 8/8\nStrike 5 on 5, parry F"
-        );
+        assert_eq!(enemy_lines(&c, 1), "Skeleton  HP 8/8\nStrike 5 on 5, parry");
         assert_eq!(
             enemy_lines(&c, 2),
             "Green Slime  HP 6/6\nWinding up: SPLAT next"
@@ -1635,12 +1806,12 @@ mod tests {
         let mut c = Combat::with_draw_order(&room, vec![StickStrike], 30);
         assert_eq!(
             enemy_lines(&c, 0),
-            "Bone Drummer  HP 40/40\nCall 2 on 1 3, parry F\nAnswer on 5 7 only\nElse solo 6 - phase 1"
+            "Bone Drummer  HP 40/40\nCall 2 on 1 3, parry\nAnswer on 5 7 only\nElse solo 6 - phase 1"
         );
-        assert_eq!(cell_view(&c, 5).text, "answer");
-        assert_eq!(cell_view(&c, 6).text, "");
+        assert_eq!(cell_view(&c, 5, false).text, "answer");
+        assert_eq!(cell_view(&c, 6, false).text, "");
         c.place(0, 5).unwrap();
-        assert_eq!(cell_view(&c, 5).text, "> Bone Drummer");
+        assert_eq!(cell_view(&c, 5, false).text, "> Bone Drummer");
     }
 
     #[test]
@@ -1658,18 +1829,64 @@ mod tests {
         }
     }
 
+    /// Wrong-answer: every colour lit, or none. Ruled-out-by: a starter
+    /// deck lights red and blue, dims yellow and green, and a Push lights
+    /// yellow.
+    #[test]
+    fn the_legend_dims_colours_the_deck_lacks() {
+        let mut deck = crypt_core::card::starter_deck();
+        let lit = |deck: &[Card], c| legend_tint(deck, Some(c)) == palette::key(c);
+        assert!(lit(&deck, CardColor::Red) && lit(&deck, CardColor::Blue));
+        assert!(!lit(&deck, CardColor::Yellow) && !lit(&deck, CardColor::Green));
+        deck.push(Push);
+        assert!(lit(&deck, CardColor::Yellow) && !lit(&deck, CardColor::Green));
+        assert_eq!(legend_tint(&deck, None), palette::TEXT);
+    }
+
+    /// Wrong-answer: a legend that ignores the device, or names wrong keys.
+    /// Ruled-out-by: the place line and the colour lines on each.
+    #[test]
+    fn the_legend_names_the_device_in_use() {
+        assert_eq!(compose_legend(false)[0], "1-5    place card at cursor");
+        assert_eq!(compose_legend(true)[1], "A      place it at cursor");
+        assert_eq!(compose_legend(true)[5], "Y      play the staff");
+        let keys = perform_legend(false);
+        assert_eq!(keys[0].0, "J      red starter attacks");
+        assert_eq!(keys[3].0, "D      green reward skills");
+        assert_eq!(keys[4].0, "Space  parry enemy notes");
+        assert_eq!(perform_legend(true)[2].0, "Y      yellow reward attacks");
+        assert_eq!(perform_legend(true)[5].0, "Start  pause");
+    }
+
+    /// Wrong-answer: an outline without a gamepad, after composing, or on
+    /// every card. Ruled-out-by: only the cursor's place, only with a pad,
+    /// only while composing.
+    #[test]
+    fn only_the_gamepads_selected_card_is_outlined() {
+        let mut run = RunState::new(7, 80);
+        run.hand_cursor = 2;
+        assert!(!hand_selected(&run, 2), "no gamepad yet");
+        run.pad = true;
+        assert!(hand_selected(&run, 2));
+        assert!(!hand_selected(&run, 1));
+        run.encounter.perform(0.0);
+        assert!(!hand_selected(&run, 2), "performing");
+        assert_eq!(ring(true), palette::TEXT);
+        assert_eq!(ring(false), Color::NONE);
+    }
+
     #[test]
     fn guide_examples_are_drawn_as_the_staff_draws_them() {
         let c = combat();
         let strike = example_view(Example::Enemy(EnemyKind::Skeleton, Move::Strike));
-        assert_eq!(strike, cell_view(&c, 5));
+        assert_eq!(strike, cell_view(&c, 5, false));
         assert_eq!(strike.text, "Skeleton\nStrike 5");
         let splat = example_view(Example::Enemy(EnemyKind::GreenSlime, Move::Splat));
         assert_eq!((splat.background, splat.key), (palette::SPLAT, None));
         let kick = example_view(Example::Note(KickDrum));
         assert_eq!(
             (kick.text.as_str(), kick.key),
-            ("Kick", Some(("J", palette::GOLD)))
+            ("Kick", Some(("J", palette::key(CardColor::Red))))
         );
         assert_eq!(example_view(Example::Rest(KickDrum)).text, "rest");
         assert_eq!(example_view(Example::Empty), CellView::empty());
@@ -1681,10 +1898,10 @@ mod tests {
         let mut c = Combat::with_draw_order(&room, vec![StickStrike], 30);
         assert_eq!(
             enemy_lines(&c, 1),
-            "Echo Wisp  HP 7/7\nEcho 3 on 1, parry F\nEchoes your first note"
+            "Echo Wisp  HP 7/7\nEcho 3 on 1, parry\nEchoes your first note"
         );
         c.place(0, 5).unwrap();
-        assert!(enemy_lines(&c, 1).contains("Echo 3 on 6, parry F"));
-        assert_eq!(cell_view(&c, 6).text, "Wisp\nEcho 3");
+        assert!(enemy_lines(&c, 1).contains("Echo 3 on 6, parry"));
+        assert_eq!(cell_view(&c, 6, false).text, "Wisp\nEcho 3");
     }
 }

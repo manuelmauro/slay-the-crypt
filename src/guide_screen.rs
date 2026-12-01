@@ -7,6 +7,7 @@ use crypt_core::guide::{Example, count, pages};
 
 use crate::art::Art;
 use crate::hud::{example_view, spawn_example};
+use crate::input::Buttons;
 use crate::run::AppState;
 use crate::ui::{self, palette};
 
@@ -91,16 +92,16 @@ fn turn(page: usize, count: usize, key: GuideKey) -> Turn {
 /// The keys, as the page shows them.
 fn footer(page: usize, count: usize, then: AppState) -> String {
     let enter = if page + 1 < count {
-        "Enter: next page"
+        "Enter (A): next page"
     } else if then == AppState::Run {
-        "Enter: start the run"
+        "Enter (A): start the run"
     } else {
-        "Enter: back to the title"
+        "Enter (A): back to the title"
     };
     let escape = if then == AppState::Run {
-        "Esc: skip to the run"
+        "Esc (B): skip to the run"
     } else {
-        "Esc: back to the title"
+        "Esc (B): back to the title"
     };
     format!("Left/Right: turn the page      {enter}      {escape}")
 }
@@ -146,11 +147,7 @@ fn spawn_guide(mut commands: Commands) {
     ));
 }
 
-fn navigate_guide(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut guide: ResMut<Guide>,
-    mut next: ResMut<NextState<AppState>>,
-) {
+fn navigate_guide(keys: Buttons, mut guide: ResMut<Guide>, mut next: ResMut<NextState<AppState>>) {
     let key = if keys.just_pressed(KeyCode::ArrowRight) {
         GuideKey::Next
     } else if keys.just_pressed(KeyCode::ArrowLeft) {
@@ -297,11 +294,11 @@ mod tests {
     fn the_footer_says_where_leaving_goes() {
         assert_eq!(
             footer(0, 6, AppState::Run),
-            "Left/Right: turn the page      Enter: next page      Esc: skip to the run"
+            "Left/Right: turn the page      Enter (A): next page      Esc (B): skip to the run"
         );
-        assert!(footer(5, 6, AppState::Run).contains("Enter: start the run"));
-        assert!(footer(5, 6, AppState::Title).contains("Enter: back to the title"));
-        assert!(footer(5, 6, AppState::Title).contains("Esc: back to the title"));
+        assert!(footer(5, 6, AppState::Run).contains("Enter (A): start the run"));
+        assert!(footer(5, 6, AppState::Title).contains("Enter (A): back to the title"));
+        assert!(footer(5, 6, AppState::Title).contains("Esc (B): back to the title"));
     }
 
     #[test]

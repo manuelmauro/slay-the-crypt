@@ -93,8 +93,9 @@ per slot.
   takes the note's damage. If the note has moved or gone, Cymbal Choke does
   nothing.
 - **FR-005** Each card in hand shows its name, an icon for its type, its effect
-  in one short line, its pattern, and its key. Placed on the staff, it shows
-  its icon and pattern.
+  in one short line, its pattern, and its key, framed by a border in its
+  colour (`combat` FR-024). Placed on the staff, it shows its icon and
+  pattern.
 
 ## Non-Goals
 

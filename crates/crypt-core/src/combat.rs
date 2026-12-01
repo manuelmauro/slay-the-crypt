@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use crate::card::{self, Card};
+use crate::card::{self, Card, CardColor};
 use crate::content::Room;
 use crate::enemy::{Enemy, EnemyId, EnemyKind, Move};
 use crate::groove::Groove;
@@ -116,10 +116,11 @@ pub enum Owner {
     Enemy(EnemyId, Move),
 }
 
-/// The key that answers a note (combat FR-010).
+/// The key that answers a note (combat FR-010): a player note is hit with
+/// its card's colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteKey {
-    Hit,
+    Hit(CardColor),
     Parry,
 }
 
@@ -145,14 +146,6 @@ pub struct Note {
 }
 
 impl Note {
-    /// The key that plays it, or `None` for a note nobody answers.
-    pub fn key(&self) -> Option<NoteKey> {
-        match self.owner {
-            Owner::Player(_) => Some(NoteKey::Hit),
-            Owner::Enemy(_, m) => m.parryable().then_some(NoteKey::Parry),
-        }
-    }
-
     pub fn is_pending(&self) -> bool {
         self.state == NoteState::Pending
     }
@@ -347,6 +340,14 @@ impl Combat {
     /// The staff's notes, in no particular order; each knows its slot.
     pub fn notes(&self) -> &[Note] {
         &self.notes
+    }
+
+    /// The key that plays `note`, or `None` for a note nobody answers.
+    pub fn key_of(&self, note: &Note) -> Option<NoteKey> {
+        match note.owner {
+            Owner::Player(p) => Some(NoteKey::Hit(self.placements[p].card.color())),
+            Owner::Enemy(_, m) => m.parryable().then_some(NoteKey::Parry),
+        }
     }
 
     pub fn draw_pile(&self) -> usize {
@@ -1598,7 +1599,7 @@ pub(crate) mod tests {
         );
         assert_eq!(c.player().hp, 26);
         assert_eq!(c.notes()[0].state, NoteState::Landed);
-        assert_eq!(c.notes()[0].key(), None);
+        assert_eq!(c.key_of(&c.notes()[0]), None);
         let mut c = fight(vec![EnemySpec::slime(1)], &[GuardRoll]);
         put(&mut c, GuardRoll, 1);
         perform_with(&mut c, |_| GOOD);

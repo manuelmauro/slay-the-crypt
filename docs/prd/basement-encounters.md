@@ -39,8 +39,8 @@ Kick Drum while it lives, and the Slime's SPLAT comes on turn 1. The boss
 room holds the Bone Drummer alone, which asks the player to play its call
 back.
 
-All rooms are in **The Basement**, in 4/4 at the chosen tempo (`beat-and-timing`
-FR-001). Enemies stand in the row
+All rooms are in **The Basement**, in 4/4, room 1 at the chosen tempo and
+each later room 10 BPM faster (`beat-and-timing` FR-001). Enemies stand in the row
 of `combat` FR-001 in the order listed.
 
 ## Requirements

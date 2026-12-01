@@ -6,12 +6,13 @@ use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowMode};
 
 use crypt_core::card::{Card, Style};
-use crypt_core::content::TEMPOS;
+use crypt_core::content::{TEMPO_STEP, TEMPOS};
 use crypt_core::reward::deck_list;
 
 use crate::conductor::Settings;
 use crate::display;
 use crate::guide_screen::{self, GuideSeen};
+use crate::input::Buttons;
 use crate::run::{AppState, RunResult, RunState};
 use crate::ui::{self, palette};
 
@@ -50,7 +51,7 @@ impl Choice {
             Choice::Start => "Start".into(),
             Choice::HowToPlay => "How to Play".into(),
             Choice::Calibrate => "Calibrate".into(),
-            Choice::Tempo => format!("Tempo: {} BPM", settings.tempo),
+            Choice::Tempo => format!("Tempo: {} BPM, +{TEMPO_STEP} a room", settings.tempo),
             Choice::Display => format!("Display: {}", display::mode_name(mode)),
             Choice::Quit => "Quit".into(),
             Choice::Retry => "Retry".into(),
@@ -90,7 +91,7 @@ fn spawn_menu(parent: &mut ChildSpawnerCommands, choices: &[Choice]) {
         parent.spawn((ui::text("", 30.0, palette::TEXT), MenuItem(i)));
     }
     parent.spawn(ui::text(
-        "Up/Down to choose, Enter to confirm, Left/Right for tempo, F11 fullscreen",
+        "Up/Down to choose, Enter (A) to confirm, Left/Right for tempo, F11 fullscreen",
         14.0,
         palette::SUBTLE,
     ));
@@ -202,7 +203,7 @@ fn deck_lines(deck: &[Card]) -> Vec<String> {
 }
 
 /// Moves the selection; returns the confirmed choice, if any.
-fn navigate(keys: &ButtonInput<KeyCode>, menu: &mut Menu) -> Option<Choice> {
+fn navigate(keys: &Buttons, menu: &mut Menu) -> Option<Choice> {
     let n = menu.choices.len();
     if keys.just_pressed(KeyCode::ArrowDown) {
         menu.index = (menu.index + 1) % n;
@@ -249,7 +250,7 @@ fn navigate_title(
     mut window: Query<&mut Window, With<PrimaryWindow>>,
     mut commands: Commands,
     mut seen: ResMut<GuideSeen>,
-    keys: Res<ButtonInput<KeyCode>>,
+    keys: Buttons,
     mut menu: ResMut<Menu>,
     mut settings: ResMut<Settings>,
     mut next: ResMut<NextState<AppState>>,
@@ -278,7 +279,7 @@ fn navigate_title(
 fn navigate_results(
     mut commands: Commands,
     mut seen: ResMut<GuideSeen>,
-    keys: Res<ButtonInput<KeyCode>>,
+    keys: Buttons,
     mut menu: ResMut<Menu>,
     mut next: ResMut<NextState<AppState>>,
     mut exit: MessageWriter<AppExit>,
@@ -362,7 +363,7 @@ mod tests {
         let settings = Settings::default();
         assert_eq!(
             Choice::Tempo.label(&settings, WindowMode::Windowed),
-            "Tempo: 80 BPM"
+            "Tempo: 80 BPM, +10 a room"
         );
         assert_eq!(
             Choice::Display.label(&settings, WindowMode::Windowed),

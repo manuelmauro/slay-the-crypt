@@ -2,7 +2,7 @@
 
 use crate::card::Card;
 use crate::combat::{COUNTER_DAMAGE, FINISHER_BONUS, HAND_SIZE, SLOTS};
-use crate::content::{PLAYER_MAX_HP, run_rooms};
+use crate::content::{PLAYER_MAX_HP, TEMPO_STEP, run_rooms};
 use crate::enemy::{
     ANSWER_DAMAGE, ANSWER_OFFSET, BAT_DAMAGE, BAT_HP, CALL_DAMAGE, DRUMMER_HP, ECHO_DAMAGE,
     EnemyKind, Move, SKELETON_DAMAGE, SKELETON_HP, SLIME_HP, SOLO_DAMAGE, SPLAT_DAMAGE, SPLAT_SLOT,
@@ -143,15 +143,22 @@ pub fn pages() -> Vec<Page> {
                 "Space plays the staff so you can hear it first. Enter starts the \
                  performance. Nothing is timed while you compose."
                     .into(),
+                "On a gamepad: LB and RB pick a card, A places it, B takes it back, the \
+                 D-pad moves and aims, X plays the staff and Y starts."
+                    .into(),
             ],
             Vec::new(),
         ),
         page(
             "PERFORMING",
             &[
-                "After a count-in of four beats, a line sweeps across the staff. Press J \
-                 on each of your notes as the line crosses it. Each note's cell fills up \
-                 during the beat before it."
+                "After a count-in of four beats, a line sweeps across the staff. Hit each \
+                 of your notes as the line crosses it, with the key of its card's colour. \
+                 Each note's cell fills up during the beat before it."
+                    .into(),
+                "Your deck starts with two colours: J for red attacks, F for blue skills. \
+                 Reward cards add K for yellow attacks and D for green skills. On a \
+                 gamepad they are B, X, Y and A."
                     .into(),
                 format!(
                     "Within {} ms of the note is PERFECT, within {} ms is GOOD, and anything \
@@ -162,8 +169,8 @@ pub fn pages() -> Vec<Page> {
                 "A card works only if all its notes are hit, and its Perfect bonus needs \
                  them all Perfect. A MISS fails that card alone: your other cards still work."
                     .into(),
-                "Careful: J pressed away from your notes counts as a MISS on the nearest \
-                 one. F does the same with enemy notes."
+                "Careful: a colour pressed away from your notes, or the wrong colour on one, \
+                 counts as a MISS on the nearest. Parry does the same with enemy notes."
                     .into(),
                 "If hits feel early or late, use Calibrate on the title screen.".into(),
             ],
@@ -172,17 +179,18 @@ pub fn pages() -> Vec<Page> {
         page(
             "ENEMY NOTES",
             &[
-                "Red cells are enemy attacks, with the enemy, the move and its damage. \
-                 Press F on them as the line crosses, to parry:"
+                "Bright red cells are enemy attacks, with the enemy, the move and its \
+                 damage. Press Space (a shoulder button or trigger on a gamepad) on them as the line \
+                 crosses, to parry:"
                     .into(),
                 format!("- Perfect parry: you take nothing, and deal {COUNTER_DAMAGE} back."),
                 "- Good parry: you take half the damage, rounded down.".into(),
                 "- Miss: you take all of it.".into(),
-                "Purple cells can't be parried: F does nothing on them. Only block and \
-                 evade help."
+                "Purple cells can't be parried: parrying does nothing on them. Only block \
+                 and evade help."
                     .into(),
                 "Block soaks up damage before your HP, and lasts until the end of the \
-                 measure. Evade dodges the next hit completely."
+                 turn. Evade dodges the next hit completely."
                     .into(),
                 "While composing, move the cursor onto any slot and the panel on the right \
                  says exactly what it does."
@@ -198,7 +206,7 @@ pub fn pages() -> Vec<Page> {
             "GROOVE AND THE RUN",
             &[
                 format!(
-                    "Groove starts each room at x1. A clean measure, with no Miss, raises it \
+                    "Groove starts each room at x1. A clean turn, with no Miss, raises it \
                      by one, up to x{MAX_TIER}. A Miss lowers it by one, and losing any HP \
                      drops it to x1. Each tier above x1 adds 1 damage to every attack."
                 ),
@@ -208,9 +216,10 @@ pub fn pages() -> Vec<Page> {
                 ),
                 "The gold for a cleared room is multiplied by your Groove.".into(),
                 format!(
-                    "The run is {} rooms and then the boss. Your {PLAYER_MAX_HP} HP carry \
-                     over from room to room. After each room before the boss, take one of \
-                     three cards into your deck, or skip.",
+                    "The run is {} rooms and then the boss, each {TEMPO_STEP} BPM faster \
+                     than the last. Your {PLAYER_MAX_HP} HP carry over from room to room. \
+                     After each room before the boss, take one of three cards into your \
+                     deck, or skip.",
                     rooms - 1
                 ),
             ],
@@ -317,7 +326,9 @@ mod tests {
             "deal 2 back",
             "up to x4",
             "FINISHER: +3 damage, or +3 block",
-            "The run is 3 rooms and then the boss. Your 30 HP",
+            "The run is 3 rooms and then the boss, each 10 BPM faster",
+            "J for red attacks, F for blue skills",
+            "K for yellow attacks and D for green skills",
             "Bat, 4 HP. Swoop: 2 damage",
             "Skeleton, 8 HP. Strike: 5 damage",
             "SPLATs for 4 on 7.",

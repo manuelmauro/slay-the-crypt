@@ -7,20 +7,22 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use crypt_core::content::{BEATS_PER_MEASURE, TEMPOS, beat_seconds};
+use crypt_core::content::{BEATS_PER_MEASURE, SONG_TEMPOS, TEMPOS, beat_seconds};
 
 use bevy::audio::{AudioSinkPlayback, Volume};
 use crypt_core::combat::Phase;
 
-use crate::conductor::{Music, Settings};
+use crate::conductor::{Conductor, Music, Settings};
 use crate::run::{AppState, RunState};
 use crate::sfx::{PlaySfx, Sfx};
 
-pub const SAMPLE_RATE: u32 = 44_100;
+/// 46.2 kHz: a whole number of samples per beat at every tempo from 70 to
+/// 120 BPM in steps of 10 (44.1 kHz misses 110).
+pub const SAMPLE_RATE: u32 = 46_200;
 /// The song loops every eight measures (beat-and-timing FR-004).
 pub const SONG_MEASURES: u32 = 8;
 
-/// Samples per beat at `bpm`: a whole number at every offered tempo
+/// Samples per beat at `bpm`: a whole number at every song tempo
 /// (procedural-placeholder-assets).
 pub fn beat_samples(bpm: u32) -> usize {
     (SAMPLE_RATE * 60 / bpm) as usize
@@ -49,6 +51,10 @@ pub struct Tracks {
 #[derive(Component)]
 pub struct Kit;
 
+/// The tempo a song part is playing at.
+#[derive(Component)]
+pub struct SongTempo(pub u32);
+
 /// The kit's volume during a performance or an audition (staff-sounds FR-007).
 pub const DUCKED: f32 = 0.3;
 
@@ -58,7 +64,7 @@ impl Tracks {
             .iter()
             .find(|(t, _)| *t == bpm)
             .map(|(_, h)| h.clone())
-            .expect("a track for every offered tempo")
+            .expect("a track for every song tempo")
     }
 }
 
@@ -67,28 +73,53 @@ pub struct SynthPlugin;
 impl Plugin for SynthPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PreStartup, synthesise)
-            .add_systems(OnEnter(AppState::Run), play_song)
             .add_systems(OnEnter(AppState::Calibration), play_click)
             .add_systems(
                 Update,
-                (play_sfx, duck_kit.run_if(resource_exists::<RunState>))
+                (
+                    play_sfx,
+                    (play_song, duck_kit).run_if(resource_exists::<RunState>),
+                )
                     .run_if(in_state(AppState::Run)),
             );
     }
 }
 
-/// The band drives the song clock; the kit loops with it (staff-sounds FR-006).
-fn play_song(mut commands: Commands, tracks: Res<Tracks>, settings: Res<Settings>) {
+/// Whether a song part is already playing at `tempo`.
+fn song_playing(tempos: impl IntoIterator<Item = u32>, tempo: u32) -> bool {
+    tempos.into_iter().any(|t| t == tempo)
+}
+
+/// Plays the song at the room's tempo, starting it over whenever the tempo
+/// changes: at the start of the run and of each faster room. The band
+/// drives the song clock; the kit loops with it (staff-sounds FR-006).
+fn play_song(
+    mut commands: Commands,
+    tracks: Res<Tracks>,
+    run: Res<RunState>,
+    mut conductor: ResMut<Conductor>,
+    playing: Query<(Entity, &SongTempo)>,
+) {
+    if song_playing(playing.iter().map(|(_, t)| t.0), run.tempo) {
+        return;
+    }
+    for (entity, _) in &playing {
+        commands.entity(entity).despawn();
+    }
+    debug!("song at {} BPM", run.tempo);
+    conductor.reset(song_seconds(run.tempo));
     commands.spawn((
-        AudioPlayer(Tracks::at(&tracks.bands, settings.tempo)),
+        AudioPlayer(Tracks::at(&tracks.bands, run.tempo)),
         PlaybackSettings::LOOP,
         Music,
+        SongTempo(run.tempo),
         DespawnOnExit(AppState::Run),
     ));
     commands.spawn((
-        AudioPlayer(Tracks::at(&tracks.kits, settings.tempo)),
+        AudioPlayer(Tracks::at(&tracks.kits, run.tempo)),
         PlaybackSettings::LOOP,
         Kit,
+        SongTempo(run.tempo),
         DespawnOnExit(AppState::Run),
     ));
 }
@@ -135,8 +166,8 @@ fn synthesise(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) 
             bytes: Arc::from(wav(&samples)),
         })
     };
-    let kits = TEMPOS.map(|bpm| (bpm, add(kit(bpm)))).into();
-    let bands = TEMPOS.map(|bpm| (bpm, add(band(bpm)))).into();
+    let kits = SONG_TEMPOS.map(|bpm| (bpm, add(kit(bpm)))).into();
+    let bands = SONG_TEMPOS.map(|bpm| (bpm, add(band(bpm)))).into();
     let clicks = TEMPOS.map(|bpm| (bpm, add(click(bpm)))).into();
     let shots = Sfx::ALL.map(|s| (s, add(one_shot(s)))).into();
     commands.insert_resource(Tracks {
@@ -506,10 +537,24 @@ pub fn click(bpm: u32) -> Vec<f32> {
 mod tests {
     use super::*;
 
+    /// Wrong-answer: restarting the song every frame, or never at a new
+    /// tempo. Ruled-out-by: the same tempo keeps it, another or none
+    /// starts one.
+    #[test]
+    fn the_song_starts_over_only_at_a_new_tempo() {
+        assert!(song_playing([90, 90], 90));
+        assert!(!song_playing([80, 80], 90));
+        assert!(!song_playing([], 90));
+    }
+
     #[test]
     fn a_beat_is_a_whole_number_of_samples_at_every_tempo() {
-        assert_eq!(TEMPOS.map(beat_samples), [37_800, 33_075, 29_400]);
-        for bpm in TEMPOS {
+        assert_eq!(
+            SONG_TEMPOS.map(beat_samples),
+            [39_600, 34_650, 30_800, 27_720, 25_200, 23_100]
+        );
+        for bpm in SONG_TEMPOS {
+            assert_eq!(SAMPLE_RATE * 60 % bpm, 0, "{bpm}");
             let exact = beat_samples(bpm) as f64 / f64::from(SAMPLE_RATE);
             assert!((exact - beat_seconds(bpm)).abs() < 1e-12, "{bpm}");
         }
@@ -517,7 +562,7 @@ mod tests {
 
     #[test]
     fn the_song_and_click_are_whole_numbers_of_measures() {
-        for bpm in TEMPOS {
+        for bpm in SONG_TEMPOS {
             let song = song(bpm);
             assert_eq!(song.len(), 32 * beat_samples(bpm));
             assert!(song.iter().all(|s| s.abs() <= 1.0));

@@ -16,7 +16,7 @@ pub const PANEL_WIDTH: usize = 22;
 /// how to answer it, on a second line when one is too narrow.
 pub fn move_line(m: Move, slots: &[u8]) -> Vec<String> {
     let what = format!("{} {} on {}", m.name(), m.damage(), counts(slots));
-    let answer = if m.parryable() { "parry F" } else { "block it" };
+    let answer = if m.parryable() { "parry" } else { "block it" };
     if what.len() + 2 + answer.len() <= PANEL_WIDTH {
         vec![format!("{what}, {answer}")]
     } else {
@@ -44,7 +44,7 @@ pub fn describe(combat: &Combat, slot: u8) -> Vec<String> {
         ));
         if m.parryable() {
             let bonus = combat.counter_bonus().unwrap_or(0);
-            say("Press F on it to parry:");
+            say("Parry it in time:");
             say(&format!(
                 "- Perfect: no damage, deal {}",
                 COUNTER_DAMAGE + bonus
@@ -56,7 +56,7 @@ pub fn describe(combat: &Combat, slot: u8) -> Vec<String> {
             });
             say(&format!("- Miss: take {damage}"));
         } else {
-            say("It can't be parried: F does nothing, and it always lands.");
+            say("It can't be parried: it always lands.");
         }
         match m {
             Move::Swoop => {
@@ -87,11 +87,11 @@ pub fn describe(combat: &Combat, slot: u8) -> Vec<String> {
         if let Some(e) = p.target.and_then(|id| combat.enemy(id)) {
             say(&format!("Aimed at {}. Up/Down to change.", e.kind.name()));
         }
-        say(if is_note {
-            "Press J on it in time."
+        if is_note {
+            say(&format!("Hit it in time: {} key.", p.card.color().name()));
         } else {
-            "Play nothing here."
-        });
+            say("Play nothing here.");
+        }
         return lines;
     }
     let opening = combat
@@ -119,7 +119,7 @@ pub fn describe(combat: &Combat, slot: u8) -> Vec<String> {
         ));
         return lines;
     }
-    say("Empty. Press 1-5 to place a card starting here.");
+    say("Empty. A card placed here starts on this slot.");
     lines
 }
 
@@ -151,7 +151,7 @@ mod tests {
             [
                 "CURSOR ON 5",
                 "Skeleton: Strike, 5 damage.",
-                "Press F on it to parry:",
+                "Parry it in time:",
                 "- Perfect: no damage, deal 2",
                 "- Good: take 2 (half)",
                 "- Miss: take 5",
@@ -170,8 +170,8 @@ mod tests {
             [
                 "CURSOR ON 7",
                 "Green Slime: SPLAT, 4 damage.",
-                "It can't be parried: F does",
-                "nothing, and it always lands.",
+                "It can't be parried: it",
+                "always lands.",
                 "Block and evade soak what",
                 "gets through.",
             ]
@@ -242,7 +242,7 @@ mod tests {
                 "CURSOR ON 1",
                 "Your Guard Roll: a note.",
                 "4 block. Perfect +2",
-                "Press J on it in time.",
+                "Hit it in time: blue key.",
             ]
         );
         assert_eq!(describe(&c, 2)[1], "Your Guard Roll: a rest.");
@@ -270,8 +270,8 @@ mod tests {
             describe(&c, 8),
             [
                 "CURSOR ON 8",
-                "Empty. Press 1-5 to place a",
-                "card starting here."
+                "Empty. A card placed here",
+                "starts on this slot."
             ]
         );
         let c = fight(&boss_room(), &[]);
@@ -296,7 +296,7 @@ mod tests {
         let strike = c.notes().iter().position(|n| n.slot == 4).unwrap();
         c.judge(strike, Judgement::Hit(Grade::Perfect));
         assert!(c.enemy(crate::enemy::EnemyId(0)).is_none());
-        assert_eq!(describe(&c, 3)[1], "Empty. Press 1-5 to place a");
+        assert_eq!(describe(&c, 3)[1], "Empty. A card placed here");
     }
 
     #[test]
@@ -313,11 +313,11 @@ mod tests {
 
     #[test]
     fn a_move_line_says_how_to_answer_it() {
-        assert_eq!(move_line(Move::Strike, &[5]), ["Strike 5 on 5, parry F"]);
+        assert_eq!(move_line(Move::Strike, &[5]), ["Strike 5 on 5, parry"]);
         assert_eq!(move_line(Move::Splat, &[7]), ["SPLAT 4 on 7, block it"]);
         assert_eq!(
             move_line(Move::Call, &[1, 2, 4]),
-            ["Call 2 on 1 2 4", "  parry F"]
+            ["Call 2 on 1 2 4, parry"]
         );
         for m in [
             Move::Swoop,

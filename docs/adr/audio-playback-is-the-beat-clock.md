@@ -46,6 +46,9 @@ so reading it directly each frame gives a jittery clock.
 - Judging uses calibrated input time: song time minus the input offset. Drawing
   beat-synced visuals uses song time plus the visual offset.
 - Pausing pauses the sink, and the conductor stops with it.
+- Each room has its own tempo (`beat-and-timing` FR-001), so a room that
+  starts at a new tempo starts a new song sink at that tempo, and the
+  conductor is reset to song time 0 with the new loop length.
 - We keep `bevy_audio`. `bevy_kira_audio` is the fallback if the spike below
   shows `bevy_audio`'s position is too coarse or too irregular to smooth.
 
