@@ -164,7 +164,7 @@ impl Encounter {
             };
             let note = self.combat.notes()[i];
             let t = self.slot_time(note.slot);
-            let judgement = match note.key() {
+            let judgement = match self.combat.key_of(&note) {
                 None if now >= t - EPSILON => None,
                 Some(_) if now > t + WINDOW + EPSILON => Some(Judgement::Miss),
                 _ => break,
@@ -179,11 +179,18 @@ impl Encounter {
     }
 
     /// beat-and-timing FR-006..FR-008: a press is matched to the nearest note
-    /// its key plays.
+    /// of its kind: any player note for a colour, an enemy note for parry. A
+    /// colour other than the note's is a Miss on it.
     fn press(&mut self, now: f64, key: NoteKey, steps: &mut Vec<Step>) {
         let notes = self.combat.notes();
+        let same_kind = |i: usize| {
+            matches!(
+                (self.combat.key_of(&notes[i]), key),
+                (Some(NoteKey::Hit(_)), NoteKey::Hit(_)) | (Some(NoteKey::Parry), NoteKey::Parry)
+            )
+        };
         let nearest = (0..notes.len())
-            .filter(|&i| notes[i].key() == Some(key) && notes[i].state != NoteState::Removed)
+            .filter(|&i| same_kind(i) && notes[i].state != NoteState::Removed)
             .min_by(|&a, &b| {
                 let da = (self.slot_time(notes[a].slot) - now).abs();
                 let db = (self.slot_time(notes[b].slot) - now).abs();
@@ -193,8 +200,10 @@ impl Encounter {
             return;
         };
         let slot = notes[i].slot;
-        let judgement =
-            timing::grade(now - self.slot_time(slot)).map_or(Judgement::Miss, Judgement::Hit);
+        let judgement = match timing::grade(now - self.slot_time(slot)) {
+            Some(grade) if self.combat.key_of(&notes[i]) == Some(key) => Judgement::Hit(grade),
+            _ => Judgement::Miss,
+        };
         let events = self.combat.judge(i, judgement);
         steps.push(Step::Note {
             slot,
@@ -208,6 +217,7 @@ impl Encounter {
 mod tests {
     use super::*;
     use crate::card::Card::{self, *};
+    use crate::card::CardColor;
     use crate::combat::Grade;
     use crate::combat::tests::DUMMY;
     use crate::content::Room;
@@ -248,11 +258,34 @@ mod tests {
     const PERFECT: Option<Judgement> = Some(Judgement::Hit(Grade::Perfect));
     const GOOD: Option<Judgement> = Some(Judgement::Hit(Grade::Good));
     const MISS: Option<Judgement> = Some(Judgement::Miss);
+    const RED: NoteKey = NoteKey::Hit(CardColor::Red);
+    const BLUE: NoteKey = NoteKey::Hit(CardColor::Blue);
+
+    #[test]
+    fn a_note_hit_with_another_colour_is_a_miss() {
+        let mut e = striking();
+        let t1 = e.slot_time(1);
+        assert_eq!(judged(&e.update(t1, &[BLUE])), [(1, MISS)]);
+        // Its window is spent: the right colour now finds nothing pending.
+        assert!(judged(&e.update(t1 + 0.02, &[RED])).is_empty());
+    }
+
+    #[test]
+    fn each_card_is_hit_with_its_own_colour() {
+        let mut e = encounter(vec![DUMMY], &[StickStrike, GuardRoll]);
+        let c = e.composing().unwrap();
+        c.place(0, 1).unwrap();
+        c.place(1, 3).unwrap();
+        e.perform(0.0);
+        let (t1, t3) = (e.slot_time(1), e.slot_time(3));
+        assert_eq!(judged(&e.update(t1, &[RED])), [(1, PERFECT)]);
+        assert_eq!(judged(&e.update(t3, &[BLUE])), [(3, PERFECT)]);
+    }
 
     #[test]
     fn composing_is_not_timed() {
         let mut e = encounter(vec![EnemySpec::skeleton(1)], &[StickStrike]);
-        assert!(e.update(100.0, &[NoteKey::Hit]).is_empty());
+        assert!(e.update(100.0, &[RED]).is_empty());
         assert!(e.composing().is_some());
         assert!(!e.is_performing());
         assert_eq!(e.count_in_number(1.0), None);
@@ -286,9 +319,9 @@ mod tests {
     fn presses_during_the_count_in_are_ignored() {
         let mut e = striking();
         let t1 = e.slot_time(1);
-        assert!(e.update(1.0 * BEAT, &[NoteKey::Hit]).is_empty());
-        assert!(e.update(t1 - 0.101, &[NoteKey::Hit]).is_empty());
-        let steps = e.update(t1 - 0.1, &[NoteKey::Hit]);
+        assert!(e.update(1.0 * BEAT, &[RED]).is_empty());
+        assert!(e.update(t1 - 0.101, &[RED]).is_empty());
+        let steps = e.update(t1 - 0.1, &[RED]);
         assert_eq!(judged(&steps), [(1, GOOD)]);
     }
 
@@ -304,15 +337,9 @@ mod tests {
     fn a_second_press_on_a_judged_note_is_ignored() {
         let mut e = striking();
         let t1 = e.slot_time(1);
-        assert_eq!(
-            judged(&e.update(t1 + 0.01, &[NoteKey::Hit])),
-            [(1, PERFECT)]
-        );
-        assert!(e.update(t1 + 0.05, &[NoteKey::Hit]).is_empty());
-        assert!(
-            e.update(t1 + 0.15, &[NoteKey::Hit]).is_empty(),
-            "nearer slot 1"
-        );
+        assert_eq!(judged(&e.update(t1 + 0.01, &[RED])), [(1, PERFECT)]);
+        assert!(e.update(t1 + 0.05, &[RED]).is_empty());
+        assert!(e.update(t1 + 0.15, &[RED]).is_empty(), "nearer slot 1");
     }
 
     #[test]
@@ -324,8 +351,8 @@ mod tests {
         e.perform(0.0);
         let t1 = e.slot_time(1);
         let t3 = e.slot_time(3);
-        e.update(t1, &[NoteKey::Hit]);
-        let steps = e.update(t3 - 0.15, &[NoteKey::Hit]);
+        e.update(t1, &[RED]);
+        let steps = e.update(t3 - 0.15, &[RED]);
         assert_eq!(judged(&steps), [(3, MISS)]);
         assert!(e.combat().placements()[1].failed);
     }
@@ -340,7 +367,7 @@ mod tests {
         // 500 ms away, so it misses that.
         let steps = e.update(t1, &[NoteKey::Parry]);
         assert_eq!(judged(&steps), [(3, MISS)]);
-        let steps = e.update(t1 + 0.01, &[NoteKey::Hit]);
+        let steps = e.update(t1 + 0.01, &[RED]);
         assert_eq!(judged(&steps), [(1, PERFECT)]);
     }
 
@@ -374,7 +401,7 @@ mod tests {
     fn the_measure_ends_on_time_and_composing_begins() {
         let mut e = striking();
         let t1 = e.slot_time(1);
-        e.update(t1, &[NoteKey::Hit]);
+        e.update(t1, &[RED]);
         assert!(e.update(e.measure_end() - 0.01, &[]).is_empty());
         let steps = e.update(e.measure_end(), &[]);
         assert!(matches!(steps.last(), Some(Step::MeasureEnd { .. })));
@@ -403,7 +430,7 @@ mod tests {
         c.place(1, 5).unwrap();
         e.perform(0.0);
         let t1 = e.slot_time(1);
-        e.update(t1, &[NoteKey::Hit]);
+        e.update(t1, &[RED]);
         let old_t5 = e.slot_time(5);
         // Paused just after slot 1, resumed at the same song time: the next
         // count-in starts on the following downbeat, two measures on.
@@ -418,8 +445,8 @@ mod tests {
         assert_eq!(e.count_in_number(t1 + 4.0 * BEAT), Some(4));
         // Presses wait for slot 5's window, not slot 1's.
         let t5 = e.slot_time(5);
-        assert!(e.update(t5 - 0.15, &[NoteKey::Hit]).is_empty());
-        assert_eq!(judged(&e.update(t5, &[NoteKey::Hit])), [(5, PERFECT)]);
+        assert!(e.update(t5 - 0.15, &[RED]).is_empty());
+        assert_eq!(judged(&e.update(t5, &[RED])), [(5, PERFECT)]);
     }
 
     #[test]
@@ -450,7 +477,7 @@ mod tests {
             let times: Vec<f64> = [1, 3, 5, 7].map(|s| e.slot_time(s)).into();
             for t in times {
                 let seen = ((t / frame).floor() + 1.0) * frame;
-                perfect += judged(&e.update(seen, &[NoteKey::Hit]))
+                perfect += judged(&e.update(seen, &[BLUE]))
                     .iter()
                     .filter(|(_, j)| *j == PERFECT)
                     .count();

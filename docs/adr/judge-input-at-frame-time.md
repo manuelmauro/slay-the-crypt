@@ -37,6 +37,10 @@ would add a platform-specific input path to a demo that runs on one machine.
 - The demo window uses `PresentMode::AutoNoVsync`, so the frame rate is not
   capped at the display's refresh rate and the frame error stays small.
 - Key-repeat messages (`repeat == true`) are never action inputs.
+- Gamepad buttons (`demo` FR-012) are judged the same way: Bevy's
+  `GamepadButtonStateChangedEvent` carries no timestamp either, so a button
+  press is judged at the song time of the frame that received it, alongside
+  that frame's key presses.
 
 ## Consequences
 

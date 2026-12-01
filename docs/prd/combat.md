@@ -28,7 +28,9 @@ beat a decision under time pressure. At 90 BPM that left about 667 ms to read
 the enemies, choose a card and hit the beat, which was too much to take in.
 A later draft gave each slot an eighth note, and a playtester found hitting
 both a beat and its "and" too hardcore at 70 to 90 BPM, so each slot is now a
-quarter note: half the hit rate at the same song tempo.
+quarter note: half the hit rate at the same song tempo. The same playtester
+asked for different buttons for different cards, so each card has a
+**colour**, and each colour its own key.
 
 Splitting each turn into an untimed **composing** phase and a timed
 **performance** keeps the deckbuilder's thinking and the rhythm game's
@@ -48,8 +50,8 @@ The player faces a row of enemies. Each turn is two measures, shown as a
 for the coming turn are already written on it. The player composes by placing
 cards from their hand on the free slots, then performs the staff: the music
 counts in,
-and the player plays their own notes with one key and parries the enemies'
-notes with another. Cards resolve as they are played. A missed note fails
+and the player plays each of their own notes with the key of its card's
+colour and parries the enemies' notes with another key. Cards resolve as they are played. A missed note fails
 only its own card, and a staff played cleanly up to its last card earns that
 card a **finisher**. The music keeps looping the whole time, so the pulse never
 stops.
@@ -119,8 +121,10 @@ stops.
 
 ### Performing
 
-- **FR-010** During the performance, the **hit** key plays the player's notes
-  and the **parry** key answers the enemies' notes. Each note is judged on its
+- **FR-010** During the performance, the player's notes are played with the
+  **colour keys**, each note with the key of its card's colour (FR-024), and
+  the **parry** key answers the enemies' notes. A colour key pressed on a
+  note of another colour is a Miss on it (`beat-and-timing` FR-005, FR-006). Each note is judged on its
   own (`beat-and-timing` FR-006 to FR-009), except enemy notes that cannot be
   parried, which simply happen at their slot's time.
 - **FR-011** **Resolving and failing.** A card resolves at the moment its last
@@ -202,6 +206,18 @@ stops.
   extra. Enemy notes judged after the finisher do not take it
   back.
 
+### Card colours
+
+- **FR-024** Every card has a **colour**, which says which key plays its
+  notes (`beat-and-timing` FR-005). A starter card, which has no style
+  (`card-rewards` FR-002), is **red** if it is an Attack and **blue** if it is
+  a Skill. A reward card, which has a style, is **yellow** if it is an Attack
+  and **green** if it is a Skill. So the starter deck uses two colours and
+  rewards add up to two more. A placed card's cells on the staff are tinted
+  with its colour, each card in hand has a border in its colour, and the
+  controls legend lists the four colours with their keys, dimming any
+  colour the deck has no card of.
+
 ## Non-Goals
 
 - more than one lane. Lanes for kick, snare and cymbal are a possible later
@@ -234,5 +250,3 @@ stops.
 
 - Five cards for eight slots: is the staff too roomy or too tight?
 - Is +3 the right size for the finisher, and should it grow with Groove?
-- Should the hit and parry keys be the same key, with the note's owner
-  deciding what a press means?

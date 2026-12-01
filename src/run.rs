@@ -3,13 +3,14 @@
 //! defeat (demo FR-003..FR-008).
 
 use bevy::audio::AudioSink;
-use bevy::input::ButtonState;
+use bevy::input::gamepad::GamepadButtonStateChangedEvent;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
-use crypt_core::card::{Card, starter_deck};
+use crypt_core::card::{Card, CardColor, starter_deck};
 use crypt_core::combat::{Combat, Grade, Judgement, NoteKey, Outcome, PlaceError, SLOTS, Side};
 use crypt_core::content::{
-    BEATS_PER_MEASURE, BEATS_PER_SLOT, PLAYER_MAX_HP, Room, STAFF_BEATS, run_rooms,
+    BEATS_PER_MEASURE, BEATS_PER_SLOT, PLAYER_MAX_HP, Room, STAFF_BEATS, beat_seconds, room_tempo,
+    run_rooms,
 };
 use crypt_core::encounter::{Encounter, Step};
 use crypt_core::reward::{offer, offer_seed};
@@ -17,6 +18,7 @@ use crypt_core::rng::SplitMix64;
 
 use crate::audio::Kit;
 use crate::conductor::{Conductor, ConductorSet, Music, Settings, set_music_paused};
+use crate::input::{PARRY_BUTTONS, PARRY_KEY, Press, Presses, color_button, color_key};
 use crate::sfx::{PlaySfx, audition_cues, step_cues};
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -69,8 +71,19 @@ pub struct RunState {
     pub cursor: u8,
     /// Why the last placement was refused, for the screen.
     pub notice: Option<String>,
-    /// Seconds per beat at the run's tempo (beat-and-timing FR-001).
+    /// The tempo the run started at, room 1's.
+    pub start_tempo: u32,
+    /// The current room's tempo: 10 BPM up each room.
+    pub tempo: u32,
+    /// Seconds per beat at the current room's tempo (beat-and-timing FR-001).
     pub beat_seconds: f64,
+    /// The hand place a gamepad places from.
+    pub hand_cursor: usize,
+    /// The offered card a gamepad or the arrow keys take.
+    pub reward_cursor: usize,
+    /// Whether the last press came from a gamepad, so the screen names its
+    /// buttons.
+    pub pad: bool,
     /// A room that has just ended, playing out its measure (demo FR-005).
     pub ending: Option<Ending>,
     /// The run's deck seed; later rooms derive theirs from it.
@@ -135,9 +148,10 @@ pub struct Ending {
 }
 
 impl RunState {
-    pub fn new(seed: u64, beat_seconds: f64) -> Self {
+    pub fn new(seed: u64, tempo: u32) -> Self {
         let rooms = run_rooms();
         let deck = starter_deck();
+        let beat_seconds = beat_seconds(tempo);
         let encounter = start_room(&rooms[0], &deck, PLAYER_MAX_HP, seed, beat_seconds);
         RunState {
             rooms,
@@ -150,7 +164,12 @@ impl RunState {
             paused: false,
             cursor: 1,
             notice: None,
+            start_tempo: tempo,
+            tempo,
             beat_seconds,
+            hand_cursor: 0,
+            reward_cursor: 0,
+            pad: false,
             ending: None,
             seed,
             audition: None,
@@ -197,21 +216,64 @@ fn take_reward(run: &mut RunState, choice: Option<usize>) {
     }
     let hp = run.hp();
     run.room += 1;
+    run.tempo = room_tempo(run.start_tempo, run.room);
+    run.beat_seconds = beat_seconds(run.tempo);
+    info!("room {} at {} BPM", run.room + 1, run.tempo);
     let seed = room_seed(run.seed, run.room);
     run.encounter = start_room(run.current_room(), &run.deck, hp, seed, run.beat_seconds);
     run.cursor = 1;
+    run.hand_cursor = 0;
     run.notice = None;
 }
 
-/// What a key does on the reward screen (card-rewards FR-004).
-fn reward_key(code: KeyCode) -> Option<Option<usize>> {
-    match code {
-        KeyCode::Digit1 => Some(Some(0)),
-        KeyCode::Digit2 => Some(Some(1)),
-        KeyCode::Digit3 => Some(Some(2)),
-        KeyCode::Backspace | KeyCode::Delete => Some(None),
-        _ => None,
+/// What a press does on the reward screen (card-rewards FR-004).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RewardKey {
+    Take(usize),
+    TakeSelected,
+    Select(Side),
+    Skip,
+}
+
+fn reward_key(press: Press) -> Option<RewardKey> {
+    use GamepadButton as B;
+    Some(match press {
+        Press::Key(KeyCode::Digit1) => RewardKey::Take(0),
+        Press::Key(KeyCode::Digit2) => RewardKey::Take(1),
+        Press::Key(KeyCode::Digit3) => RewardKey::Take(2),
+        Press::Key(KeyCode::Enter | KeyCode::NumpadEnter) | Press::Pad(B::South) => {
+            RewardKey::TakeSelected
+        }
+        Press::Key(KeyCode::ArrowLeft) | Press::Pad(B::DPadLeft) => RewardKey::Select(Side::Left),
+        Press::Key(KeyCode::ArrowRight) | Press::Pad(B::DPadRight) => {
+            RewardKey::Select(Side::Right)
+        }
+        Press::Key(KeyCode::Backspace | KeyCode::Delete) | Press::Pad(B::East) => RewardKey::Skip,
+        _ => return None,
+    })
+}
+
+fn reward(run: &mut RunState, key: RewardKey) {
+    match key {
+        RewardKey::Take(i) => take_reward(run, Some(i)),
+        RewardKey::TakeSelected => take_reward(run, Some(run.reward_cursor)),
+        RewardKey::Select(Side::Left) => run.reward_cursor = run.reward_cursor.saturating_sub(1),
+        RewardKey::Select(Side::Right) => run.reward_cursor = (run.reward_cursor + 1).min(2),
+        RewardKey::Skip => take_reward(run, None),
     }
+}
+
+/// The next hand place holding a card from `from` towards `side`, round the
+/// hand; `from` itself if no other does.
+fn next_card(hand: &[Option<Card>], from: usize, side: Side) -> usize {
+    let n = hand.len();
+    (1..n)
+        .map(|k| match side {
+            Side::Left => (from + n - k) % n,
+            Side::Right => (from + k) % n,
+        })
+        .find(|&i| hand[i].is_some())
+        .unwrap_or(from)
 }
 
 /// A deck seed from how long the game has been running, to the nanosecond.
@@ -265,15 +327,18 @@ fn begin_run(
     mut commands: Commands,
     mut conductor: ResMut<Conductor>,
     mut keys: ResMut<Messages<KeyboardInput>>,
+    mut buttons: ResMut<Messages<GamepadButtonStateChangedEvent>>,
     settings: Res<Settings>,
     time: Res<Time<Real>>,
 ) {
-    // The key that started the run (Enter on a menu) must not reach the room.
+    // The key or button that started the run (Enter or A on a menu) must
+    // not reach the room.
     keys.clear();
+    buttons.clear();
     conductor.reset(crate::audio::song_seconds(settings.tempo));
     let seed = seed_from(&time);
     info!("run started at {} BPM, seed {seed}", settings.tempo);
-    commands.insert_resource(RunState::new(seed, settings.beat_seconds()));
+    commands.insert_resource(RunState::new(seed, settings.tempo));
 }
 
 /// What a key does while composing (combat FR-007..FR-009).
@@ -281,6 +346,10 @@ fn begin_run(
 enum ComposeKey {
     /// Place the card in this hand slot at the cursor.
     Place(usize),
+    /// Place the card a gamepad has selected.
+    PlaceSelected,
+    /// Select another card in the hand, for a gamepad.
+    Select(Side),
     Cursor(Side),
     /// Move the target of the card under the cursor.
     Target(Side),
@@ -290,7 +359,26 @@ enum ComposeKey {
     Audition,
 }
 
-fn compose_key(code: KeyCode) -> Option<ComposeKey> {
+fn compose_key(press: Press) -> Option<ComposeKey> {
+    use GamepadButton as B;
+    let code = match press {
+        Press::Key(code) => code,
+        Press::Pad(button) => {
+            return Some(match button {
+                B::DPadLeft => ComposeKey::Cursor(Side::Left),
+                B::DPadRight => ComposeKey::Cursor(Side::Right),
+                B::DPadUp => ComposeKey::Target(Side::Left),
+                B::DPadDown => ComposeKey::Target(Side::Right),
+                B::LeftTrigger => ComposeKey::Select(Side::Left),
+                B::RightTrigger => ComposeKey::Select(Side::Right),
+                B::South => ComposeKey::PlaceSelected,
+                B::East => ComposeKey::Remove,
+                B::West => ComposeKey::Audition,
+                B::North => ComposeKey::Perform,
+                _ => return None,
+            });
+        }
+    };
     let place = [
         KeyCode::Digit1,
         KeyCode::Digit2,
@@ -313,13 +401,28 @@ fn compose_key(code: KeyCode) -> Option<ComposeKey> {
     })
 }
 
-/// The judged keys of a performance (beat-and-timing FR-005).
-fn perform_key(code: KeyCode) -> Option<NoteKey> {
-    match code {
-        KeyCode::KeyJ => Some(NoteKey::Hit),
-        KeyCode::KeyF => Some(NoteKey::Parry),
+/// The judged keys of a performance (beat-and-timing FR-005): one per card
+/// colour, and parry.
+fn perform_key(press: Press) -> Option<NoteKey> {
+    if let Some(color) = CardColor::ALL
+        .into_iter()
+        .find(|&c| press == Press::Key(color_key(c)) || press == Press::Pad(color_button(c)))
+    {
+        return Some(NoteKey::Hit(color));
+    }
+    match press {
+        Press::Key(PARRY_KEY) => Some(NoteKey::Parry),
+        Press::Pad(b) if PARRY_BUTTONS.contains(&b) => Some(NoteKey::Parry),
         _ => None,
     }
+}
+
+/// Pauses or resumes: Escape, or Start on a gamepad (demo FR-008).
+fn is_pause(press: Press) -> bool {
+    matches!(
+        press,
+        Press::Key(KeyCode::Escape) | Press::Pad(GamepadButton::Start)
+    )
 }
 
 /// Why `card` cannot go there, for the screen.
@@ -351,6 +454,11 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64, song_time: f64) {
     }
     let before = run.combat().placements().to_vec();
     let cursor = run.cursor;
+    let mut hand_cursor = run.hand_cursor;
+    let key = match key {
+        ComposeKey::PlaceSelected => ComposeKey::Place(hand_cursor),
+        key => key,
+    };
     let Some(combat) = run.encounter.composing() else {
         return;
     };
@@ -366,6 +474,7 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64, song_time: f64) {
                     i + 1
                 );
                 move_to = (cursor + card.length()).min(SLOTS);
+                hand_cursor = next_card(combat.hand(), i, Side::Right);
             }
             (card, Err(e)) => {
                 debug!(
@@ -375,6 +484,7 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64, song_time: f64) {
                 notice = Some(refusal(e, card));
             }
         },
+        ComposeKey::Select(side) => hand_cursor = next_card(combat.hand(), hand_cursor, side),
         ComposeKey::Cursor(Side::Left) => move_to = cursor.saturating_sub(1).max(1),
         ComposeKey::Cursor(Side::Right) => move_to = (cursor + 1).min(SLOTS),
         ComposeKey::Target(side) => {
@@ -389,7 +499,7 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64, song_time: f64) {
                 combat.unplace(p);
             }
         }
-        ComposeKey::Audition => unreachable!("handled above"),
+        ComposeKey::Audition | ComposeKey::PlaceSelected => unreachable!("handled above"),
         ComposeKey::Perform => {
             run.encounter.perform(now);
             let e = &run.encounter;
@@ -401,9 +511,11 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64, song_time: f64) {
                 e.combat().notes().len()
             );
             move_to = 1;
+            hand_cursor = 0;
         }
     }
     run.cursor = move_to;
+    run.hand_cursor = hand_cursor;
     run.notice = notice;
     // staff-sounds FR-009: changing the staff, or performing, stops an audition.
     if key == ComposeKey::Perform || run.combat().placements() != before.as_slice() {
@@ -413,7 +525,7 @@ fn compose(run: &mut RunState, key: ComposeKey, now: f64, song_time: f64) {
 
 #[allow(clippy::too_many_arguments)]
 fn play_room(
-    mut messages: MessageReader<KeyboardInput>,
+    mut presses: Presses,
     mut run: ResMut<RunState>,
     mut conductor: ResMut<Conductor>,
     settings: Res<Settings>,
@@ -425,23 +537,21 @@ fn play_room(
 ) {
     let now = settings.input_time(&conductor);
     let mut keys = Vec::new();
-    for message in messages.read() {
-        // Key repeats are never inputs (judge-input-at-frame-time).
-        if message.repeat || message.state != ButtonState::Pressed {
-            continue;
+    for press in presses.read() {
+        if run.pad != press.is_pad() {
+            run.pad = press.is_pad();
         }
         // card-rewards FR-004: on the reward screen only its keys work.
         if run.reward.is_some() {
-            match reward_key(message.key_code) {
-                Some(choice) => take_reward(&mut run, choice),
-                None => debug!("{:?} does nothing on the reward screen", message.key_code),
+            match reward_key(press) {
+                Some(key) => reward(&mut run, key),
+                None => debug!("{press:?} does nothing on the reward screen"),
             }
             continue;
         }
         let performing = run.encounter.is_performing();
         debug!(
-            "key {:?} at {now:.3} ({})",
-            message.key_code,
+            "{press:?} at {now:.3} ({})",
             if run.paused {
                 "paused"
             } else if performing {
@@ -450,7 +560,7 @@ fn play_room(
                 "composing"
             }
         );
-        if message.key_code == KeyCode::Escape {
+        if is_pause(press) {
             // demo FR-008: pause, or resume with a count-in.
             run.paused = !run.paused;
             conductor.set_paused(run.paused);
@@ -473,15 +583,15 @@ fn play_room(
             continue;
         }
         if run.ending.is_some() {
-            debug!("{:?} ignored: the room is over", message.key_code);
+            debug!("{press:?} ignored: the room is over");
             continue;
         }
         if performing {
-            match perform_key(message.key_code) {
+            match perform_key(press) {
                 Some(key) => keys.push(key),
-                None => debug!("{:?} does nothing while performing", message.key_code),
+                None => debug!("{press:?} does nothing while performing"),
             }
-        } else if let Some(key) = compose_key(message.key_code) {
+        } else if let Some(key) = compose_key(press) {
             compose(&mut run, key, now, conductor.song_time());
         }
     }
@@ -556,6 +666,7 @@ fn play_room(
                 let cards = offer(&mut SplitMix64::new(offer_seed(run.seed, run.room)));
                 info!("reward offered: {}", cards.map(Card::name).join(", "));
                 run.reward = Some(cards);
+                run.reward_cursor = 0;
             }
             Outcome::Cleared { .. } => {
                 run.result = Some(RunResult::Victory);
@@ -604,7 +715,7 @@ fn log_step(encounter: &Encounter, step: &Step, now: f64) {
 mod tests {
     use super::*;
     use crate::conductor::ConductorPlugin;
-    use bevy::input::InputPlugin;
+    use bevy::input::{ButtonState, InputPlugin};
     use bevy::state::app::StatesPlugin;
     use crypt_core::combat::Phase;
 
@@ -904,12 +1015,7 @@ mod tests {
         assert_eq!(offered, offer(&mut SplitMix64::new(offer_seed(seed, 0))));
         assert_eq!(run(&app).room, 0, "the next room waits for the choice");
         // Other keys do nothing; Escape does not pause.
-        for key in [
-            KeyCode::Enter,
-            KeyCode::Escape,
-            KeyCode::Digit4,
-            KeyCode::Space,
-        ] {
+        for key in [KeyCode::Escape, KeyCode::Digit4, KeyCode::Space] {
             press(&mut app, key);
         }
         assert!(run(&app).reward.is_some());
@@ -931,6 +1037,148 @@ mod tests {
         assert_eq!(r.combat().turn(), 1);
         let cards = r.combat().cards_in_hand().len() + r.combat().draw_pile();
         assert_eq!(cards, 11, "room 2 shuffles the run's deck");
+    }
+
+    #[test]
+    fn the_arrows_choose_a_card_enter_takes_it_and_the_next_room_is_faster() {
+        let mut app = app();
+        let start = run(&app).tempo;
+        clear_room(&mut app);
+        let offered = run(&app).reward.unwrap();
+        for _ in 0..3 {
+            press(&mut app, KeyCode::ArrowRight);
+        }
+        assert_eq!(run(&app).reward_cursor, 2, "it stops at the last card");
+        press(&mut app, KeyCode::Enter);
+        let r = run(&app);
+        assert_eq!((r.room, r.deck.last()), (1, Some(&offered[2])));
+        assert_eq!(r.tempo, start + 10);
+        assert_eq!(r.beat_seconds, 60.0 / f64::from(start + 10));
+    }
+
+    fn pad(app: &mut App, button: GamepadButton) {
+        app.world_mut()
+            .write_message(GamepadButtonStateChangedEvent::new(
+                Entity::PLACEHOLDER,
+                button,
+                ButtonState::Pressed,
+            ));
+        app.update();
+    }
+
+    #[test]
+    fn a_gamepad_picks_places_and_plays_a_card() {
+        let mut app = app();
+        let hand = run(&app).combat().hand().to_vec();
+        let Some(i) = hand
+            .iter()
+            .position(|&c| c == Some(crypt_core::card::Card::StickStrike))
+        else {
+            return;
+        };
+        for _ in 0..i {
+            pad(&mut app, GamepadButton::RightTrigger);
+        }
+        assert_eq!(run(&app).hand_cursor, i);
+        assert!(run(&app).pad, "the screen now names gamepad buttons");
+        pad(&mut app, GamepadButton::South);
+        assert_eq!(run(&app).combat().placements().len(), 1);
+        assert_ne!(
+            run(&app).hand_cursor,
+            i,
+            "the selection moves off the empty place"
+        );
+        pad(&mut app, GamepadButton::North);
+        assert!(run(&app).encounter.is_performing());
+        let t = run(&app).encounter.slot_time(1);
+        at(&mut app, t);
+        // Stick Strike is red: B on an Xbox pad.
+        pad(&mut app, GamepadButton::East);
+        assert_eq!(run(&app).grades.perfect, 1);
+    }
+
+    /// Wrong-answer: a missing arm, or one press doing another's job.
+    /// Ruled-out-by: every reward, compose and perform press, mapped.
+    #[test]
+    fn every_key_and_button_does_its_job() {
+        use GamepadButton as B;
+        use Press::{Key, Pad};
+        for (press, key) in [
+            (Key(KeyCode::Digit1), RewardKey::Take(0)),
+            (Key(KeyCode::Digit2), RewardKey::Take(1)),
+            (Key(KeyCode::Digit3), RewardKey::Take(2)),
+            (Key(KeyCode::Enter), RewardKey::TakeSelected),
+            (Pad(B::South), RewardKey::TakeSelected),
+            (Key(KeyCode::ArrowLeft), RewardKey::Select(Side::Left)),
+            (Pad(B::DPadLeft), RewardKey::Select(Side::Left)),
+            (Key(KeyCode::ArrowRight), RewardKey::Select(Side::Right)),
+            (Pad(B::DPadRight), RewardKey::Select(Side::Right)),
+            (Key(KeyCode::Backspace), RewardKey::Skip),
+            (Pad(B::East), RewardKey::Skip),
+        ] {
+            assert_eq!(reward_key(press), Some(key), "{press:?}");
+        }
+        assert_eq!(reward_key(Key(KeyCode::Digit4)), None);
+        for (button, key) in [
+            (B::DPadLeft, ComposeKey::Cursor(Side::Left)),
+            (B::DPadRight, ComposeKey::Cursor(Side::Right)),
+            (B::DPadUp, ComposeKey::Target(Side::Left)),
+            (B::DPadDown, ComposeKey::Target(Side::Right)),
+            (B::LeftTrigger, ComposeKey::Select(Side::Left)),
+            (B::RightTrigger, ComposeKey::Select(Side::Right)),
+            (B::South, ComposeKey::PlaceSelected),
+            (B::East, ComposeKey::Remove),
+            (B::West, ComposeKey::Audition),
+            (B::North, ComposeKey::Perform),
+        ] {
+            assert_eq!(compose_key(Pad(button)), Some(key), "{button:?}");
+        }
+        assert_eq!(compose_key(Pad(B::Start)), None);
+        for (press, key) in [
+            (Key(KeyCode::KeyJ), NoteKey::Hit(CardColor::Red)),
+            (Key(KeyCode::KeyF), NoteKey::Hit(CardColor::Blue)),
+            (Key(KeyCode::KeyK), NoteKey::Hit(CardColor::Yellow)),
+            (Key(KeyCode::KeyD), NoteKey::Hit(CardColor::Green)),
+            (Pad(B::East), NoteKey::Hit(CardColor::Red)),
+            (Pad(B::West), NoteKey::Hit(CardColor::Blue)),
+            (Pad(B::North), NoteKey::Hit(CardColor::Yellow)),
+            (Pad(B::South), NoteKey::Hit(CardColor::Green)),
+            (Key(KeyCode::Space), NoteKey::Parry),
+            (Pad(B::LeftTrigger), NoteKey::Parry),
+            (Pad(B::RightTrigger2), NoteKey::Parry),
+        ] {
+            assert_eq!(perform_key(press), Some(key), "{press:?}");
+        }
+        assert_eq!(
+            perform_key(Pad(B::DPadUp)),
+            None,
+            "not every button parries"
+        );
+        assert_eq!(perform_key(Key(KeyCode::KeyL)), None);
+    }
+
+    /// Wrong-answer: selection that skips cards, stops at the ends, or
+    /// moves the wrong way. Ruled-out-by: empty places skipped both ways,
+    /// wrapping round, and a hand of one staying put.
+    #[test]
+    fn the_hand_selection_skips_empty_places_and_wraps() {
+        use crypt_core::card::Card::*;
+        let hand = [
+            Some(StickStrike),
+            None,
+            Some(GuardRoll),
+            None,
+            Some(KickDrum),
+        ];
+        assert_eq!(next_card(&hand, 0, Side::Right), 2);
+        assert_eq!(next_card(&hand, 2, Side::Right), 4);
+        assert_eq!(next_card(&hand, 4, Side::Right), 0);
+        assert_eq!(next_card(&hand, 0, Side::Left), 4);
+        assert_eq!(next_card(&hand, 4, Side::Left), 2);
+        assert_eq!(next_card(&hand, 2, Side::Left), 0);
+        let one = [None, None, Some(StickStrike), None, None];
+        assert_eq!(next_card(&one, 2, Side::Right), 2);
+        assert_eq!(next_card(&one, 2, Side::Left), 2);
     }
 
     #[test]

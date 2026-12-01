@@ -73,13 +73,20 @@ three ways to play. The four positional cards of `drummer-starter-deck`
   comes from the run's seed, so the same seed offers the same cards. Tests may
   fix the offer instead.
 - **FR-004** **Taking a card.** Keys 1, 2 and 3 take the first, second and
-  third card, which joins the deck. Backspace skips the reward and the deck is
-  unchanged. Either way the choice is final, and the next room begins in its
-  first composing phase. Until then no other key does anything, and the music
-  keeps playing.
+  third card, which joins the deck. One card is **selected**, at first the
+  first: Left and Right move the selection, stopping at either end, and
+  Enter takes the selected card. Backspace skips the reward and the deck is
+  unchanged. On a gamepad, the D-pad's left and right move the selection, A
+  takes it and B skips (`demo` FR-012). Either way the choice is final, and
+  the next room begins in its first composing phase, at its faster tempo
+  (`beat-and-timing` FR-001). Until then no other key does anything, and the
+  music keeps playing.
 - **FR-005** **The reward screen** shows each offered card's key, name, icon,
-  pattern, card text and style, the number of cards in the deck, and how to
-  skip.
+  pattern, card text and style, framed by a border in its colour (`combat`
+  FR-024), with a white outline around the selected card; the number of
+  cards in the deck; and how to choose and skip. A card whose colour the deck
+  has no card of adds to its style "NEW KEY" and its colour key, as in
+  "GROOVE  -  NEW KEY K" (or the gamepad button, `demo` FR-012).
 - **FR-006** During a room, the side panel shows the number of cards in the
   run's deck.
 - **FR-007** The victory and defeat screens list the deck at the end of the

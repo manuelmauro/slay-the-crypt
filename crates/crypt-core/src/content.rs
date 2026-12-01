@@ -8,6 +8,17 @@ pub const TEMPOS: [u32; 3] = [70, 80, 90];
 /// The tempo until the player chooses another.
 pub const DEFAULT_TEMPO: u32 = 80;
 
+/// BPM added each room: the chosen tempo is room 1's (demo FR-003).
+pub const TEMPO_STEP: u32 = 10;
+
+/// Every tempo a run can reach: the chosen tempos and each later room's.
+pub const SONG_TEMPOS: [u32; 6] = [70, 80, 90, 100, 110, 120];
+
+/// The tempo of room `room` (0-based) for a run started at `start` BPM.
+pub fn room_tempo(start: u32, room: usize) -> u32 {
+    start + TEMPO_STEP * room as u32
+}
+
 /// Seconds between beats at `bpm`.
 pub fn beat_seconds(bpm: u32) -> f64 {
     60.0 / f64::from(bpm)
@@ -103,6 +114,19 @@ mod tests {
                 n
             })
             .collect()
+    }
+
+    #[test]
+    fn each_room_is_ten_bpm_faster_and_every_tempo_has_a_song() {
+        assert_eq!(
+            (0..4).map(|r| room_tempo(80, r)).collect::<Vec<_>>(),
+            [80, 90, 100, 110]
+        );
+        for start in TEMPOS {
+            for room in 0..run_rooms().len() {
+                assert!(SONG_TEMPOS.contains(&room_tempo(start, room)));
+            }
+        }
     }
 
     #[test]

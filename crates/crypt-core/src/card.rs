@@ -85,6 +85,38 @@ impl Style {
     }
 }
 
+/// The button a card's notes are played with. The starter deck's attacks
+/// and skills have one each; reward attacks and skills add one each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CardColor {
+    /// Starter attacks.
+    Red,
+    /// Starter skills.
+    Blue,
+    /// Reward attacks.
+    Yellow,
+    /// Reward skills.
+    Green,
+}
+
+impl CardColor {
+    pub const ALL: [CardColor; 4] = [
+        CardColor::Red,
+        CardColor::Blue,
+        CardColor::Yellow,
+        CardColor::Green,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            CardColor::Red => "red",
+            CardColor::Blue => "blue",
+            CardColor::Yellow => "yellow",
+            CardColor::Green => "green",
+        }
+    }
+}
+
 /// What a card acts on (combat FR-008).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardKind {
@@ -209,6 +241,17 @@ impl Card {
     /// (card-rewards FR-002).
     pub fn style(self) -> Option<Style> {
         Style::ALL.into_iter().find(|s| s.pool().contains(&self))
+    }
+
+    /// The button its notes are played with: by kind, and by whether it is
+    /// a starter card or a reward.
+    pub fn color(self) -> CardColor {
+        match (self.style().is_none(), self.kind()) {
+            (true, CardKind::Attack) => CardColor::Red,
+            (true, CardKind::Skill) => CardColor::Blue,
+            (false, CardKind::Attack) => CardColor::Yellow,
+            (false, CardKind::Skill) => CardColor::Green,
+        }
     }
 
     /// Whether it must sit right before an enemy note
@@ -394,6 +437,24 @@ mod tests {
         assert_eq!(off, only(&[Rimshot, Push]));
         assert_eq!(back, only(&[Backbeat]));
         assert_eq!(before, only(&[CymbalChoke]));
+    }
+
+    #[test]
+    fn the_starter_deck_uses_two_colours_and_rewards_add_two() {
+        let starter: std::collections::HashSet<_> =
+            starter_deck().into_iter().map(Card::color).collect();
+        assert_eq!(starter, [CardColor::Red, CardColor::Blue].into());
+        for card in ALL {
+            let expected = match (card.style().is_some(), card.kind()) {
+                (false, CardKind::Attack) => CardColor::Red,
+                (false, CardKind::Skill) => CardColor::Blue,
+                (true, CardKind::Attack) => CardColor::Yellow,
+                (true, CardKind::Skill) => CardColor::Green,
+            };
+            assert_eq!(card.color(), expected, "{}", card.name());
+        }
+        assert_eq!(Upstroke.color(), CardColor::Yellow);
+        assert_eq!(Sidestick.color(), CardColor::Green);
     }
 
     #[test]

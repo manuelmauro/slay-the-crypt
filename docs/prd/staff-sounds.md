@@ -102,7 +102,8 @@ written, over the song, without being judged.
 
 ### Audition
 
-- **FR-008** While composing, **Space** auditions the staff: on the song's
+- **FR-008** While composing, **Space** (X on a gamepad, `demo` FR-012)
+  auditions the staff: on the song's
   next downbeat, every note on the staff plays its sound at its slot's time,
   one beat per slot as in a performance (`beat-and-timing` FR-002), the
   player's cards with their voices (FR-001) and the enemies' notes with their
@@ -110,7 +111,7 @@ written, over the song, without being judged.
   judged and nothing in the fight changes. A playhead sweeps the staff's two
   measures while it plays.
 - **FR-009** Changing the staff during an audition (placing, removing or
-  retargeting a card), pressing Space again, or ending the composing phase
+  retargeting a card), pressing Space or X again, or ending the composing phase
   stops the audition at once.
 - **FR-010** At the end of a performance against the Bone Drummer
   (`basement-enemies` FR-006), an answered call sounds a crash, and an
